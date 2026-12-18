@@ -265,7 +265,7 @@ extension AnnotateApp {
         try await second.value
         try HistoryCheck.expect(elapsed > .milliseconds(300),
                                 "A 900-second take must take over 300 ms to save for this check to mean anything; it took \(elapsed)")
-        try HistoryCheck.expect(longest < .milliseconds(250),
+        try HistoryCheck.expect(longest < elapsed / 2,
                                 "Saving must not block the main actor: it stalled \(longest) during a \(elapsed) save")
         let entries = store.sessions()
         try HistoryCheck.expect(entries.count == 1 && entries.first?.manifest?.target == "Second",
