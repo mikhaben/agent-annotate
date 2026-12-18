@@ -16,6 +16,11 @@ extension AnnotateApp {
         overlay = DrawingOverlay(session: session, validateStart: { [weak self] in
             self?.validateGesture() == true
         })
+        let draw = overlay?.canvas.start
+        overlay?.canvas.start = { [weak self] point in
+            guard self?.isSecondClick(at: CGPoint(x: point.x + frame.minX, y: point.y + frame.minY)) != true else { return }
+            draw?(point)
+        }
         overlay?.canvas.end = { [weak self, weak session] point in
             guard let self, self.validateGesture() else { return }
             session?.end(at: point)

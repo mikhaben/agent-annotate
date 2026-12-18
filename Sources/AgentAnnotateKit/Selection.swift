@@ -293,6 +293,7 @@ final class SelectionOverlay {
         picked = nil
         for pane in panes {
             (pane.view as? SelectionView)?.overlay = nil
+            pane.panel.allowsKey = false
             pane.panel.invalidateCursorRects(for: pane.view)
             pane.view.measure(nil, at: .zero)
             pane.view.name(nil, slides: false)

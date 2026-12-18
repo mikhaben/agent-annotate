@@ -24,6 +24,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var opening = false
     var pickMode: PickMode
     var lostTarget: String?
+    var startingClick: (point: CGPoint, time: ContinuousClock.Instant)?
     var anchor: DisplayArea?
     var wantsVideo: Bool
     var video: SilentVideo?

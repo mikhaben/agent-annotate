@@ -76,7 +76,7 @@ enum SelectionCheck {
         ("screen", screen), ("last used", lastUsed), ("cursor and keyboard", cursorAndKeyboard), ("motion", motion),
         ("start", start), ("picker keys", pickerKeys), ("remembered", remembered), ("closed window", closedWindow),
         ("display change", displayChange), ("permission", permission), ("bar", bar), ("global actions", globalActions),
-        ("hand over", handOver),
+        ("hand over", handOver), ("double click", doubleClick), ("keyboard back", keyboardBack),
     ]
 
     static func expect(_ condition: Bool, _ message: String) throws { try VoiceCheck.expect(condition, message) }
@@ -505,6 +505,40 @@ enum SelectionCheck {
         rig.screenAccess = false
         rig.hotKeys.press(.captureScreen)
         try expect(app.session == nil && rig.screenRequests == 1 && !app.opening, "Without access Capture the screen must ask macOS once")
+    }
+
+    static func doubleClick() throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let display = try real()
+        rig.targetFrame = { _ in display.frame }
+        let app = app(rig, mode: .screen)
+        let center = CGPoint(x: display.frame.midX, y: display.frame.midY)
+        app.selection?.press(at: center)
+        app.selection?.release(at: center, square: false)
+        let session = try JourneyCheck.unwrap(app.session)
+        let canvas = try JourneyCheck.unwrap(app.overlay?.canvas)
+        let local = CGPoint(x: center.x - display.frame.minX, y: center.y - display.frame.minY)
+        canvas.start?(local)
+        try expect(!session.drawing, "The second half of a double-click must not leave a mark")
+        app.startingClick?.time -= .seconds(NSEvent.doubleClickInterval)
+        canvas.start?(local)
+        try expect(session.drawing, "A later press on the same spot must draw")
+        session.releasePointer()
+        app.startingClick?.time = .now
+        canvas.start?(CGPoint(x: local.x + 40, y: local.y))
+        try expect(session.drawing, "A quick press elsewhere must draw at once")
+        app.teardown()
+    }
+
+    static func keyboardBack() throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let app = app(rig, mode: .window)
+        let panes = try JourneyCheck.unwrap(app.selection).panes
+        try expect(panes.allSatisfy { $0.panel.canBecomeKey }, "The overlay must be able to take the keyboard")
+        _ = app.key(try VoiceCheck.escape())
+        try expect(panes.allSatisfy { !$0.panel.canBecomeKey }, "A fading overlay must not keep the keyboard from the app underneath")
     }
 
     static func handOver() throws {

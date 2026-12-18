@@ -133,7 +133,10 @@ extension AnnotateApp {
                                              guard let self, !key || dock.attachedSheet == nil else { return }
                                              presentDock(panel, key)
                                          })
-        selection.picked = { [weak self] pick in self?.start(pick) }
+        selection.picked = { [weak self, weak selection] pick in
+            if pick.mode != .region, let selection { self?.startingClick = (selection.pointer, .now) }
+            self?.start(pick)
+        }
         selection.dragging = { [weak self] dragging in self?.fadeBar(to: dragging ? 0 : 1) }
         selection.reachedDisplay = { [weak self] display in self?.moveBar(to: display) }
         for pane in selection.panes {
@@ -153,9 +156,16 @@ extension AnnotateApp {
     }
 
     func closeSelection() {
-        selection?.close()
-        selection = nil
+        guard let selection else { return }
+        selection.close()
+        self.selection = nil
         leaveBar()
+        if dock.isVisible { dock.makeKey() }
+    }
+
+    func isSecondClick(at point: CGPoint) -> Bool {
+        guard let startingClick, ContinuousClock.now - startingClick.time < .seconds(NSEvent.doubleClickInterval) else { return false }
+        return hypot(point.x - startingClick.point.x, point.y - startingClick.point.y) < RegionDrag.slop
     }
 
     func handOverSelection(to target: CaptureTarget) -> DimPanel {
