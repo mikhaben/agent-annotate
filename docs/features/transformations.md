@@ -13,16 +13,16 @@ A user keeps an ordered list of instructions, such as "Fix grammar" or "Translat
 ## How a user gets there
 
 - `Settings… ⌘,` → Transformations: `Add transformation`, row controls `Edit transformation N`, `Run earlier`, `Run later`, `Delete transformation N` and `Model for transformation N`. A row whose provider has no key is ringed and reads "Key removed".
-- Copy from recording waits while steps run and the dock says **Transforming…**.
+- Finish waits while steps run and the toolbar says **Transforming…**.
 - Review shows the transformed notes, or the failure with `Retry` and the untransformed notes. `Copy` in review copies what review shows.
 
 ## Where it lives
 
 - [Transformation and TextClient](../../Sources/AgentAnnotateKit/Transformations.swift#L18): the stored step, the request body per provider, output budget, timeout and reply parsing.
 - [NoteTransformer](../../Sources/AgentAnnotateKit/Transformations.swift#L227): runs the chain per line, caches results, retries, and cancels on a key change.
-- [AnnotateApp.transformNotes](../../Sources/AgentAnnotateKit/AppTransform.swift#L45): where copy and review wait for the run and open review on failure.
+- [AnnotateApp.transformNotes](../../Sources/AgentAnnotateKit/AppTransform.swift#L66): where copy and review wait for the run and open review on failure.
 - [TransformationsPage](../../Sources/AgentAnnotateKit/TransformationsPage.swift#L160) and [InstructionDialog](../../Sources/AgentAnnotateKit/TransformationsPage.swift#L282): the Settings list and the add and edit dialog.
-- The live transport is `sendText` in [AppEnvironment](../../Sources/AgentAnnotateKit/Environment.swift#L5), an ephemeral URLSession with one attempt and no streaming.
+- The live transport is `sendText` in [AppEnvironment](../../Sources/AgentAnnotateKit/Environment.swift#L6), an ephemeral URLSession with one attempt and no streaming.
 
 ## How to prove it
 

@@ -1,6 +1,6 @@
 # Capture link
 
-A host app or script opens `agent-annotate://capture` to show the picker, exactly as ⇧⌘A does. This link and the clipboard are the only ways a host talks to Agent Annotate.
+A host app or script opens `agent-annotate://capture` to show the picker, exactly as ⇧⌘A does. This link and the clipboard are the only ways a host talks to Annotate.
 
 ## Sub-features
 
@@ -13,15 +13,15 @@ A host app or script opens `agent-annotate://capture` to show the picker, exactl
 
 ## Where it lives
 
-- [AnnotateApp.application(_:open:)](../../Sources/AgentAnnotateKit/App.swift#L96): parses the link and opens the picker.
-- [Info.plist](../../Sources/Info.plist#L21): the `CFBundleURLTypes` scheme declaration and the bundle ID.
+- [AnnotateApp.application(_:open:)](../../Sources/AgentAnnotateKit/App.swift#L127): parses the link and opens the picker.
+- [Info.plist](../../Sources/Info.plist#L23): the `CFBundleURLTypes` scheme declaration and the bundle ID.
 
 ## How to prove it
 
 Preconditions: `make check` builds.
 
 - **Routing.** `--public-interface` calls the real URL delegate offscreen, expecting accepted links to open the picker and other schemes, hosts and paths to be ignored.
-- **Bundle.** `--check-bundle-info Sources/Info.plist build/agent-annotate` requires the bundle ID, display name, the single `agent-annotate` scheme, the microphone text and a matching executable.
+- **Bundle.** `--check-bundle-info Sources/Info.plist build/agent-annotate build/AppIcon.icns` requires the bundle ID, the display name Annotate, the app icon, the single `agent-annotate` scheme, the microphone text and a matching executable.
 - **Live.** Owner only: with the signed bundle built by `make`, run `open "agent-annotate://capture"` with the app quit and again while it runs. See [the testing guide](../../test/TESTING.md#owner-only-checks).
 
 Automated: `make check`.
