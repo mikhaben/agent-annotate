@@ -162,6 +162,7 @@ enum SelectionCheck {
         try await VoiceCheck.waitUntil("the overlay settles before the drag", seconds: 3) {
             !left.needsDisplay && left.layer?.needsDisplay() == false
         }
+        try expect(left.wantsUpdateLayer && left.layerContentsRedrawPolicy == .never, "AppKit must have no reason to redraw a display")
         try rig.send(.leftMouseDown, CGPoint(x: 100, y: 100), on: SelectionRig.left)
         for step in 1...200 {
             let point = CGPoint(x: 100 + step * 5, y: 100 + step * 3)

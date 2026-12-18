@@ -108,11 +108,11 @@ extension AnnotateApp {
         remember(pick.mode)
     }
 
-    func lastPick(in mode: PickMode, windows: [WindowChoice]? = nil) -> Pick? {
+    func lastPick(in mode: PickMode) -> Pick? {
         guard let last = lastTarget, last.mode == mode.rawValue else { return nil }
         switch mode {
         case .window:
-            let windows = windows ?? selection?.windows ?? environment.windows()
+            let windows = selection?.windows ?? environment.windows()
             let match = windows.first { $0.id == last.window && $0.bundle == last.bundle }
                 ?? windows.first { last.bundle != nil && $0.bundle == last.bundle }
             return match?.pick
