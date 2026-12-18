@@ -1,7 +1,7 @@
 import AppKit
 
 extension AnnotateApp {
-    var openShortcutLabel: String? { hotKeyRegistered ? shortcuts.combo(.open)?.label : nil }
+    var openShortcutLabel: String? { liveHotKeys.contains(.open) ? shortcuts.combo(.open)?.label : nil }
 
     @objc func openSettings() { showSettings() }
 
@@ -9,6 +9,7 @@ extension AnnotateApp {
 
     func showSettings(_ section: SettingsSection? = nil) {
         if session?.phase == .recording { togglePause() }
+        if picker != nil { teardown() }
         let settings = settings ?? SettingsWindow(app: self)
         if self.settings == nil {
             settings.closed = { [weak self] in
@@ -119,76 +120,12 @@ extension AnnotateApp {
         settings?.refresh()
     }
 
-    func installStatusMenu() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = MenuBarIcon.image()
-        item.button?.target = self
-        item.button?.action = #selector(statusItemPressed)
-        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
-        statusMenu = makeStatusMenu()
-        statusItem = item
-        applyShortcuts()
-    }
-
-    static let statusMenuMoveLimit = Duration.seconds(1)
-
-    @objc func statusItemPressed() {
-        guard let item = statusItem, let window = item.button?.window else { return }
-        openStatusMenu(from: window, pointer: NSEvent.mouseLocation, screens: NSScreen.screens.map(\.frame)) { [weak self] in
-            guard let self, let item = statusItem else { return }
-            item.menu = statusMenu
-            item.button?.performClick(nil)
-            item.menu = nil
-        }
-    }
-
-    func openStatusMenu(from window: NSWindow, pointer: CGPoint, screens: [CGRect], open: @escaping () -> Void) {
-        endStatusMenuWait()
-        guard let clicked = screens.first(where: { Self.area($0, reaches: pointer) }),
-              !Self.area(clicked, reaches: CGPoint(x: window.frame.midX, y: window.frame.midY)) else { return open() }
-        let moves = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window,
-                                                           queue: .main) { [weak self, weak window] _ in
-            MainActor.assumeIsolated {
-                guard let frame = window?.frame, Self.area(clicked, reaches: CGPoint(x: frame.midX, y: frame.midY)),
-                      (frame.minX...frame.maxX).contains(pointer.x) else { return }
-                self?.openWaitingStatusMenu()
-            }
-        }
-        let limit = Task { [weak self] in
-            do { try await Task.sleep(for: Self.statusMenuMoveLimit) } catch { return }
-            self?.openWaitingStatusMenu()
-        }
-        statusMenuWait = (moves, limit, open)
-    }
-
-    nonisolated static func area(_ area: CGRect, reaches point: CGPoint) -> Bool {
-        (area.minX...area.maxX).contains(point.x) && (area.minY...area.maxY).contains(point.y)
-    }
-
-    func openWaitingStatusMenu() {
-        let open = statusMenuWait?.open
-        endStatusMenuWait()
-        open?()
-    }
-
-    func endStatusMenuWait() {
-        guard let statusMenuWait else { return }
-        NotificationCenter.default.removeObserver(statusMenuWait.moves)
-        statusMenuWait.limit.cancel()
-        self.statusMenuWait = nil
-    }
-
     static func makeMainMenu() -> NSMenu {
         let edit = NSMenu(title: "Edit")
-        let items: [(String, String, String, NSEvent.ModifierFlags)] = [
-            ("Undo", "undo:", "z", [.command]), ("Redo", "redo:", "z", [.command, .shift]),
-            ("Cut", "cut:", "x", [.command]), ("Copy", "copy:", "c", [.command]),
-            ("Paste", "paste:", "v", [.command]), ("Select All", "selectAll:", "a", [.command]),
-        ]
-        for (index, (title, action, key, modifiers)) in items.enumerated() {
+        for (index, command) in EditCommand.all.enumerated() {
             if index == 2 { edit.addItem(.separator()) }
-            let item = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: key)
-            item.keyEquivalentModifierMask = modifiers
+            let item = NSMenuItem(title: command.title, action: command.action, keyEquivalent: command.key)
+            item.keyEquivalentModifierMask = command.modifiers
             edit.addItem(item)
         }
         let menu = NSMenu()
@@ -197,25 +134,6 @@ extension AnnotateApp {
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         editItem.submenu = edit
         menu.addItem(editItem)
-        return menu
-    }
-
-    func makeStatusMenu() -> NSMenu {
-        let menu = NSMenu()
-        let show = NSMenuItem(title: "Annotate…", action: #selector(openPicker as () -> Void), keyEquivalent: "")
-        show.target = self
-        menu.addItem(show)
-        openItem = show
-        let history = NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "")
-        history.target = self
-        menu.addItem(history)
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Annotate", action: #selector(quit), keyEquivalent: "q")
-        quit.target = self
-        menu.addItem(quit)
         return menu
     }
 
@@ -232,16 +150,20 @@ extension AnnotateApp {
 
     func applyShortcuts() {
         environment.hotKeys.unregister()
-        hotKeyRegistered = false
-        let combo = shortcuts.combo(.open)
-        if let combo, !hotKeyPaused {
-            hotKeyRegistered = environment.hotKeys.register(combo) { [weak self] in self?.openPicker() }
-        }
-        hotKeyFailed = combo != nil && !hotKeyPaused && !hotKeyRegistered
-        if let openItem {
-            openItem.keyEquivalent = hotKeyRegistered ? combo?.menuKey ?? "" : ""
-            openItem.keyEquivalentModifierMask = hotKeyRegistered ? combo?.menuModifiers ?? [] : []
-            openItem.toolTip = hotKeyFailed ? combo.map { "The \($0.label) shortcut is unavailable on this Mac." } : nil
+        liveHotKeys = []
+        failedHotKeys = []
+        for command in Command.everywhere {
+            let combo = shortcuts.combo(command)
+            if let combo, !hotKeyPaused {
+                let registered = environment.hotKeys.register(combo, for: command) { [weak self] in self?.run(command) }
+                if registered { liveHotKeys.insert(command) } else { failedHotKeys.insert(command) }
+            }
+            guard let item = captureItems[command] else { continue }
+            let live = liveHotKeys.contains(command)
+            item.keyEquivalent = live ? combo?.menuKey ?? "" : ""
+            item.keyEquivalentModifierMask = live ? combo?.menuModifiers ?? [] : []
+            item.toolTip = failedHotKeys.contains(command)
+                ? combo.map { "The \($0.label) shortcut is unavailable on this Mac." } : nil
         }
         recording?.setShortcuts(shortcuts)
         settings?.refresh()

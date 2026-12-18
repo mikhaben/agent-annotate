@@ -249,24 +249,25 @@ final class MemoryKeys: KeyStore {
 @MainActor
 final class FakeHotKeys: HotKeys {
     var accepts = true
-    private(set) var registered: KeyCombo?
-    private(set) var registrations: [KeyCombo] = []
-    private var pressed: (() -> Void)?
+    var refused: Set<Command> = []
+    private(set) var live: [Command: KeyCombo] = [:]
+    private var pressed: [Command: () -> Void] = [:]
 
-    func register(_ combo: KeyCombo, pressed: @escaping () -> Void) -> Bool {
-        registrations.append(combo)
-        guard accepts else { return false }
-        registered = combo
-        self.pressed = pressed
+    var registered: KeyCombo? { live[.open] }
+
+    func register(_ combo: KeyCombo, for command: Command, pressed: @escaping () -> Void) -> Bool {
+        guard accepts, !refused.contains(command) else { return false }
+        live[command] = combo
+        self.pressed[command] = pressed
         return true
     }
 
     func unregister() {
-        registered = nil
-        pressed = nil
+        live = [:]
+        pressed = [:]
     }
 
-    func press() { pressed?() }
+    func press(_ command: Command) { pressed[command]?() }
 }
 
 @MainActor
@@ -279,6 +280,8 @@ final class VoiceRig {
     let suite = "agent-annotate-fixture-\(UUID().uuidString)"
     var access = true
     var screenAccess = true
+    var windows: [WindowChoice] = []
+    var targetFrame: ((CaptureTarget) throws -> CGRect)?
     var screenRequests = 0
     var spaceIsDown = false
     var quitAsked: (() -> Void)?
@@ -429,7 +432,16 @@ final class VoiceRig {
         }, sendText: { [weak self] request in
             guard let self else { throw CancellationError() }
             return try await self.answer(request)
-        }, services: services, defaults: defaults, presentWindow: { _ in }, screenAccess: { [unowned self] in screenAccess },
+        }, services: services, defaults: defaults, presentWindow: { _ in }, windows: { [unowned self] in windows },
+           targetFrame: { [unowned self] target in
+               if let targetFrame { return try targetFrame(target) }
+               switch target {
+               case let .display(_, region): return region ?? CGRect(x: 0, y: 0, width: 800, height: 600)
+               case let .window(id, _):
+                   guard let window = windows.first(where: { $0.id == id }) else { throw CaptureIssue.targetLost }
+                   return window.frame
+               }
+           }, screenAccess: { [unowned self] in screenAccess },
            requestScreenAccess: { [unowned self] in
                screenRequests += 1
                return false

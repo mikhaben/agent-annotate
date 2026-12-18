@@ -49,20 +49,19 @@ extension JourneyCheck {
         _ = app.attachVoiceFixture(session)
         let overlay = DrawingOverlay(session: session, validateStart: { true })
         app.overlay = overlay
-        let dim = DimPanel()
-        dim.panel.setFrame(session.frame, display: false)
+        let dim = DimPanel(displays: [DisplayArea(id: 99, frame: session.frame)])
         app.dim = dim
         overlay.panel.orderFrontRegardless()
         app.updateSession()
         try await VoiceCheck.mark(session)
-        try VoiceCheck.expect(overlay.panel.isVisible && !overlay.panel.ignoresMouseEvents && dim.panel.isVisible,
+        try VoiceCheck.expect(overlay.panel.isVisible && !overlay.panel.ignoresMouseEvents && dim.isVisible,
                               "The pen must be armed over the target before Quit asks")
         var asked: [(paused: Bool, covered: Bool)] = []
-        rig.quitAsked = { asked.append((session.phase == .paused, overlay.panel.isVisible || dim.panel.isVisible || app.dock.isVisible)) }
+        rig.quitAsked = { asked.append((session.phase == .paused, overlay.panel.isVisible || dim.isVisible || app.dock.isVisible)) }
         _ = app.decideQuit { _ in }
         try VoiceCheck.expect(asked.count == 1 && asked[0].paused && !asked[0].covered,
                               "The quit question must come with recording paused and nothing of ours over it, got \(asked)")
-        try VoiceCheck.expect(session.phase == .recording && overlay.panel.isVisible && dim.panel.isVisible,
+        try VoiceCheck.expect(session.phase == .recording && overlay.panel.isVisible && dim.isVisible,
                               "Cancel must bring the recording back")
         app.togglePause()
         _ = app.decideQuit { _ in }

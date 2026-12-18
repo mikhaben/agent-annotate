@@ -8,8 +8,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     let presentDock: (OverlayPanel, Bool) -> Void
     let capture = NativeCapture()
     let dock = OverlayPanel()
-    var selection: OverlayPanel?
-    var selectionView: SelectionView?
+    var selection: SelectionOverlay?
     var picker: PickerDock?
     var recording: RecordingDock?
     var review: ReviewDock?
@@ -18,19 +17,13 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var dim: DimPanel?
     var statusItem: NSStatusItem?
     var statusMenu: NSMenu?
-    var statusMenuWait: (moves: any NSObjectProtocol, limit: Task<Void, Never>, open: () -> Void)?
-    var openItem: NSMenuItem?
-    var hotKeyRegistered = false
-    var hotKeyFailed = false
+    var captureItems: [Command: NSMenuItem] = [:]
+    var liveHotKeys: Set<Command> = []
+    var failedHotKeys: Set<Command> = []
     var hotKeyPaused = false
     var opening = false
-    var pickerBusy = false
-    var pickerNeedsSelection = false
-    var pickMode = PickMode.screen
-    var chosen: CaptureTarget?
-    var chosenLabel: String?
-    var lastUsedShown = false
-    var windowChoices: [WindowChoice] = []
+    var pickMode: PickMode
+    var lostTarget: String?
     var anchor: DisplayArea?
     var wantsVideo: Bool
     var video: SilentVideo?
@@ -43,8 +36,6 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var videoExportMessage: String?
     var termination: DispatchSourceSignal?
     var permissionRequested = false
-    var listingWindows = false
-    var startWhenListed = false
     var reportedIssue: String?
     let environment: AppEnvironment
     var wantsVoice: Bool
@@ -91,6 +82,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         self.environment = environment
         wantsVoice = environment.defaults.bool(forKey: Self.voiceDefaultsKey)
         wantsVideo = environment.defaults.bool(forKey: Self.videoDefaultsKey)
+        pickMode = Self.rememberedMode(environment.defaults)
         super.init()
         dock.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
         dock.hasShadow = true
@@ -179,14 +171,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         let bare = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
         let code = KeyCombo.code(event)
         if picker != nil, session == nil {
-            if event.keyCode == UInt16(kVK_Escape) {
-                if !event.isARepeat { teardown() }
-                return true
-            }
-            if bare, code == UInt16(kVK_Return) {
-                if !event.isARepeat { startCapture() }
-                return true
-            }
+            if pickerKey(event, code: code, bare: bare) { return true }
         }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "q" {
             quit()
@@ -231,6 +216,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     }
 
     func keyUp(_ event: NSEvent) -> Bool {
+        if event.keyCode == UInt16(kVK_Space), let selection {
+            selection.holdToMove(false)
+            return true
+        }
         guard event.keyCode == UInt16(kVK_Space), spaceHeld else { return false }
         endBorrowedPointer()
         return true
@@ -323,12 +312,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         session?.changed = nil
         session?.discard()
         session = nil
-        selection?.orderOut(nil)
-        selection = nil
-        selectionView = nil
+        closeSelection()
         overlay?.panel.orderOut(nil)
         overlay = nil
-        dim?.hide()
+        dim?.fadeAway()
         dim = nil
         dock.orderOut(nil)
         dock.contentView = nil
@@ -338,10 +325,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         recording = nil
         review = nil
         opening = false
-        pickerBusy = false
-        pickerNeedsSelection = false
-        listingWindows = false
-        startWhenListed = false
+        lostTarget = nil
         reportedIssue = nil
         openedByLink = false
         updateStatusItem()

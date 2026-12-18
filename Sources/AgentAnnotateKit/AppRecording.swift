@@ -2,9 +2,7 @@ import AppKit
 
 extension AnnotateApp {
     func begin(target: CaptureTarget, frame: CGRect, video: SilentVideo?) {
-        selection?.orderOut(nil)
-        selection = nil
-        selectionView = nil
+        dim = handOverSelection(to: target)
         picker = nil
         pickerNotice = nil
         opening = false
@@ -23,8 +21,7 @@ extension AnnotateApp {
             session?.end(at: point)
         }
         overlay?.panel.sharingType = video == nil ? .none : .readOnly
-        dim = DimPanel()
-        overlay?.panel.orderFrontRegardless()
+        overlay.map { presentDock($0.panel, false) }
         let recording = makeRecordingDock()
         self.recording = recording
         session.changed = { [weak self] in self?.updateSession() }
@@ -458,7 +455,7 @@ extension AnnotateApp {
         if session?.phase == .recording { togglePause() }
         if dim != nil {
             dim?.hide()
-            dim = DimPanel()
+            dim = DimPanel(corner: session?.target.corner ?? 0, present: presentDock)
             updateDim()
         }
         if let session, session.phase != .closed, case let .display(id, _) = session.target,
@@ -474,13 +471,7 @@ extension AnnotateApp {
             updateSession()
         }
         if picker != nil {
-            resetPickerSelection()
-            pickerNeedsSelection = true
-            selection?.orderOut(nil)
-            selection = nil
-            selectionView = nil
-            showSelection()
-            updatePicker()
+            reopenSelection()
         }
     }
 }

@@ -5,7 +5,6 @@ import AppKit
 extension JourneyCheck {
     static let focusChecks: [(String, @MainActor () async throws -> Void)] = [
         ("result focus", resultFocus), ("settings pause", settingsPause), ("double failure", doubleFailure),
-        ("return while windows load", returnWhileWindowsLoad), ("screen permission", screenPermission),
         ("display change dim", displayChangeDim), ("menu bar", menuBar), ("mock details", mockDetails),
     ]
 
@@ -71,70 +70,15 @@ extension JourneyCheck {
         try VoiceCheck.expect(app.session == nil, "Discard must close it")
     }
 
-    static func pickerApp(_ rig: VoiceRig) -> AnnotateApp {
-        let app = rig.app(voice: false)
-        app.anchor = DisplayArea(id: 1, frame: CGRect(x: 0, y: 0, width: 800, height: 600))
-        app.picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
-        app.opening = true
-        return app
-    }
-
-    static func returnWhileWindowsLoad() throws {
-        let rig = try VoiceRig(key: nil)
-        defer { rig.finish() }
-        rig.screenAccess = false
-        let window = WindowChoice(id: 77, owner: 4242, frame: CGRect(x: 0, y: 0, width: 100, height: 100), app: "Notes")
-        let app = pickerApp(rig)
-        app.remember(.window(77, owner: 4242), mode: .window)
-        app.restoreLastTarget()
-        app.listingWindows = true
-        _ = app.key(try VoiceCheck.enter())
-        try VoiceCheck.expect(rig.screenRequests == 0, "Return must wait for the window list")
-        app.received([window])
-        try VoiceCheck.expect(rig.screenRequests == 1, "Return pressed while the window list loads must start once it arrives")
-        app.teardown()
-
-        let gone = pickerApp(rig)
-        gone.remember(.window(78, owner: 4242), mode: .window)
-        gone.restoreLastTarget()
-        gone.listingWindows = true
-        _ = gone.key(try VoiceCheck.enter())
-        gone.received([])
-        try VoiceCheck.expect(gone.picker != nil && gone.pickMode == .screen && gone.session == nil,
-                              "A remembered window that is gone must not start a screen capture instead")
-        gone.teardown()
-    }
-
-    static func screenPermission() throws {
-        let rig = try VoiceRig(key: nil)
-        defer { rig.finish() }
-        rig.screenAccess = false
-        let app = pickerApp(rig)
-        let id = fallbackID()
-        app.choose(.display(id, region: nil), rect: CGRect(x: 0, y: 0, width: 100, height: 100), mode: .screen, label: "Screen",
-                   lastUsed: false)
-        _ = app.key(try VoiceCheck.enter())
-        try VoiceCheck.expect(rig.screenRequests == 1 && app.picker == nil && !app.dock.isVisible && app.dock.attachedSheet == nil
-                              && app.session == nil,
-                              "The first permission request must leave only the macOS prompt")
-        app.restoreLastTarget()
-        try VoiceCheck.expect(app.chosen == .display(id, region: nil), "The picker must come back where it was left")
-        app.teardown()
-    }
-
     static func displayChangeDim() async throws {
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }
         let (app, _, _) = try await recording(rig)
         app.showReview()
-        let stale = DimPanel()
-        stale.panel.setFrame(CGRect(x: 0, y: 0, width: 10, height: 10), display: false)
-        stale.view.origin = CGPoint(x: -50, y: -50)
-        app.dim = stale
+        app.dim = DimPanel(displays: [DisplayArea(id: 99, frame: CGRect(x: 0, y: 0, width: 10, height: 10))]) { _, _ in }
         app.screensChanged()
-        let union = DisplayArea.available.reduce(CGRect.null) { $0.union($1.frame) }
-        try VoiceCheck.expect(app.dim?.panel.frame == union && app.dim?.view.origin == union.origin,
-                              "The dimming must follow the display layout, got \(String(describing: app.dim?.panel.frame))")
+        let frames = app.dim?.panes.map(\.panel.frame) ?? []
+        try VoiceCheck.expect(frames == DisplayArea.available.map(\.frame), "The dimming must follow the display layout, got \(frames)")
         app.teardown()
     }
 
@@ -143,11 +87,12 @@ extension JourneyCheck {
         defer { rig.finish() }
         let (app, _, _) = try await recording(rig)
         let menu = app.makeStatusMenu()
-        try VoiceCheck.expect(menu.items.map(\.title) == ["Annotate…", "History…", "Settings…", "", "Quit Annotate"],
-                              "The menu must hold Annotate, History and Settings, got \(menu.items.map(\.title))")
+        try VoiceCheck.expect(menu.items.map(\.title) == ["Annotate…", "Select a window", "Select a region", "Capture the screen", "",
+                                                           "History…", "Settings…", "", "Quit Annotate"],
+                              "The menu must hold the capture actions, History and Settings, got \(menu.items.map(\.title))")
         var shown = 0
         app.showHistory = { shown += 1 }
-        menu.performActionForItem(at: 1)
+        menu.performActionForItem(at: 5)
         try VoiceCheck.expect(shown == 1, "History… must open History")
         try VoiceCheck.expect(app.statusTitle == nil, "Screenshots mode must show no running time")
         app.video = try SilentVideo(temporaryRoot: FileManager.default.temporaryDirectory)
@@ -159,8 +104,6 @@ extension JourneyCheck {
     }
 
     static func mockDetails() async throws {
-        let picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
-        try VoiceCheck.expect(picker.start.heading == "Start" && picker.start.glyph == nil, "The picker's primary button must read Start")
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }
         let (app, session, _) = try await recording(rig)

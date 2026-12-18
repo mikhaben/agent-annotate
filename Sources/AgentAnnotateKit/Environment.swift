@@ -4,6 +4,24 @@ import AVFoundation
 import Carbon.HIToolbox
 
 @MainActor
+enum WindowFront {
+    static func prepare(_ window: NSWindow) {
+        if !window.collectionBehavior.contains(.canJoinAllSpaces) { window.collectionBehavior.insert(.moveToActiveSpace) }
+        window.collectionBehavior.insert(.fullScreenAuxiliary)
+        guard let panel = window as? NSPanel else { return }
+        panel.hidesOnDeactivate = false
+        panel.styleMask.insert(.nonactivatingPanel)
+    }
+
+    static func bring(_ window: NSWindow) {
+        prepare(window)
+        NSApp.activate()
+        window.orderFrontRegardless()
+        window.makeKey()
+    }
+}
+
+@MainActor
 struct AppEnvironment {
     var keys: any KeyStore
     var verify: (Provider, String) async -> KeyCheck
@@ -11,6 +29,8 @@ struct AppEnvironment {
     var services: VoiceServices
     var defaults: UserDefaults
     var presentWindow: (NSWindow) -> Void
+    var windows: () -> [WindowChoice]
+    var targetFrame: (CaptureTarget) throws -> CGRect
     var screenAccess: () -> Bool
     var requestScreenAccess: () -> Bool
     var spaceIsDown: () -> Bool
@@ -38,10 +58,9 @@ struct AppEnvironment {
             },
             services: .live,
             defaults: .standard,
-            presentWindow: { window in
-                NSApp.activate()
-                window.makeKeyAndOrderFront(nil)
-            },
+            presentWindow: { WindowFront.bring($0) },
+            windows: { NativeCapture().windowChoices() },
+            targetFrame: { try NativeCapture().currentFrame($0) },
             screenAccess: { CGPreflightScreenCaptureAccess() },
             requestScreenAccess: { CGRequestScreenCaptureAccess() },
             spaceIsDown: { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Space)) },

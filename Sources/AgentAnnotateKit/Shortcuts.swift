@@ -115,13 +115,15 @@ struct KeyCombo: Codable, Hashable {
 }
 
 enum Command: String, CaseIterable, Codable {
-    case open, pointer, pen, arrow, rectangle, pin, laser, eraser, undo, redo, copy, pause, disarm
+    case open, selectWindow, selectRegion, captureScreen, pointer, pen, arrow, rectangle, pin, laser, eraser, undo, redo, copy, pause, disarm
 
     static let toolbar: [Command] = [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser, .undo, .redo, .copy,
                                      .pause, .disarm]
 
+    static let everywhere: [Command] = [.open, .selectWindow, .selectRegion, .captureScreen]
+
     static let groups: [(title: String, commands: [Command])] = [
-        ("Capture", [.open]),
+        ("Capture", everywhere),
         ("Tools", [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser]),
         ("Edit", [.undo, .redo]),
         ("Session", [.copy, .pause, .disarm]),
@@ -130,6 +132,9 @@ enum Command: String, CaseIterable, Codable {
     var name: String {
         switch self {
         case .open: "Open the picker"
+        case .selectWindow: "Select a window"
+        case .selectRegion: "Select a region"
+        case .captureScreen: "Capture the screen"
         case .pointer: "Use the app"
         case .pen: "Pen"
         case .arrow: "Arrow"
@@ -149,7 +154,10 @@ enum Command: String, CaseIterable, Codable {
 
     var glyph: Glyph {
         switch self {
-        case .open: .scan
+        case .open: .captures
+        case .selectWindow: .appWindow
+        case .selectRegion: .scan
+        case .captureScreen: .display
         case .pointer: .pointer
         case .pen: .pencil
         case .laser: .laser
@@ -177,10 +185,11 @@ enum Command: String, CaseIterable, Codable {
         }
     }
 
-    var everywhere: Bool { self == .open }
+    var everywhere: Bool { Self.everywhere.contains(self) }
 
-    var standard: KeyCombo {
+    var standard: KeyCombo? {
         switch self {
+        case .selectWindow, .selectRegion, .captureScreen: nil
         case .open: KeyCombo(code: UInt16(kVK_ANSI_A), key: "A", command: true, shift: true)
         case .pointer: KeyCombo(code: UInt16(kVK_ANSI_V), key: "V")
         case .pen: KeyCombo(code: UInt16(kVK_ANSI_P), key: "P")
@@ -249,38 +258,46 @@ struct Shortcuts {
 
 @MainActor
 protocol HotKeys: AnyObject {
-    func register(_ combo: KeyCombo, pressed: @escaping () -> Void) -> Bool
+    func register(_ combo: KeyCombo, for command: Command, pressed: @escaping () -> Void) -> Bool
     func unregister()
 }
 
 @MainActor
 final class CarbonHotKeys: HotKeys {
+    private static let signature: OSType = 0x414E4E54
     private var handler: EventHandlerRef?
-    private var hotKey: EventHotKeyRef?
-    private var pressed: (() -> Void)?
+    private var hotKeys: [UInt32: (reference: EventHotKeyRef, pressed: () -> Void)] = [:]
 
-    func register(_ combo: KeyCombo, pressed: @escaping () -> Void) -> Bool {
-        unregister()
-        self.pressed = pressed
-        if handler == nil {
-            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
-                guard let data else { return OSStatus(eventNotHandledErr) }
-                MainActor.assumeIsolated { Unmanaged<CarbonHotKeys>.fromOpaque(data).takeUnretainedValue().pressed?() }
-                return noErr
-            }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
-            guard status == noErr else { return false }
-        }
-        let identity = EventHotKeyID(signature: 0x414E4E54, id: 1)
+    func register(_ combo: KeyCombo, for command: Command, pressed: @escaping () -> Void) -> Bool {
+        guard let position = Command.everywhere.firstIndex(of: command), listen() else { return false }
+        let id = UInt32(position + 1)
+        if let previous = hotKeys.removeValue(forKey: id) { UnregisterEventHotKey(previous.reference) }
         var reference: EventHotKeyRef?
-        guard RegisterEventHotKey(UInt32(combo.code), combo.carbonModifiers, identity, GetApplicationEventTarget(), 0,
-                                  &reference) == noErr, let reference else { return false }
-        hotKey = reference
+        guard RegisterEventHotKey(UInt32(combo.code), combo.carbonModifiers, EventHotKeyID(signature: Self.signature, id: id),
+                                  GetApplicationEventTarget(), 0, &reference) == noErr, let reference else { return false }
+        hotKeys[id] = (reference, pressed)
         return true
     }
 
+    private func listen() -> Bool {
+        guard handler == nil else { return true }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        return InstallEventHandler(GetApplicationEventTarget(), { _, event, data in
+            var hotKey = EventHotKeyID()
+            guard let data, GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKey) == noErr else {
+                return OSStatus(eventNotHandledErr)
+            }
+            let id = hotKey.id
+            MainActor.assumeIsolated {
+                Unmanaged<CarbonHotKeys>.fromOpaque(data).takeUnretainedValue().hotKeys[id]?.pressed()
+            }
+            return noErr
+        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler) == noErr
+    }
+
     func unregister() {
-        if let hotKey { UnregisterEventHotKey(hotKey) }
-        hotKey = nil
+        for hotKey in hotKeys.values { UnregisterEventHotKey(hotKey.reference) }
+        hotKeys = [:]
     }
 }
