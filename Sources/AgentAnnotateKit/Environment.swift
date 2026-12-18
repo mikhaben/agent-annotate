@@ -13,6 +13,7 @@ struct AppEnvironment {
     var microphoneDenied: () -> Bool
     var openURL: (URL) -> Void
     var hotKeys: any HotKeys
+    var archive: any SessionArchive
 
     static var live: AppEnvironment {
         AppEnvironment(
@@ -35,6 +36,7 @@ struct AppEnvironment {
             screenAccess: { CGPreflightScreenCaptureAccess() },
             microphoneDenied: { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) },
             openURL: { NSWorkspace.shared.open($0) },
-            hotKeys: CarbonHotKeys())
+            hotKeys: CarbonHotKeys(),
+            archive: UnavailableSessionArchive())
     }
 }

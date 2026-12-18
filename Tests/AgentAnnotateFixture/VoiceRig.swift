@@ -277,6 +277,7 @@ final class VoiceRig {
     var access = true
     var screenAccess = true
     var opened: [URL] = []
+    let archive = RecordedArchive()
     var holdingAccess = false
     var accessRequests = 0
     var inputs = 0
@@ -411,7 +412,8 @@ final class VoiceRig {
             guard let self else { throw CancellationError() }
             return try await self.answer(request)
         }, services: services, defaults: defaults, presentWindow: { _ in }, screenAccess: { [unowned self] in screenAccess },
-           microphoneDenied: { [unowned self] in microphoneDenied }, openURL: { [unowned self] in opened.append($0) }, hotKeys: hotKeys)
+           microphoneDenied: { [unowned self] in microphoneDenied }, openURL: { [unowned self] in opened.append($0) }, hotKeys: hotKeys,
+           archive: archive)
         let board = pasteboard
         return AnnotateApp(pasteboard: { board }, presentDock: { _, _ in }, environment: environment)
     }
@@ -507,5 +509,14 @@ extension AnnotateApp {
         startVoice()
         updateSession()
         return recording
+    }
+}
+
+@MainActor
+final class RecordedArchive: SessionArchive {
+    var saved: [FinishedSession] = []
+
+    func save(_ session: FinishedSession) throws {
+        saved.append(session)
     }
 }
