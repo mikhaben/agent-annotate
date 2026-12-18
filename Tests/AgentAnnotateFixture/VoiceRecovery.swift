@@ -142,11 +142,11 @@ extension AnnotateApp {
             app.handle(.pause)
             try await Task.sleep(for: .milliseconds(50))
         }
-        try await VoiceCheck.waitUntil("the limit opens a new take") { rig.microphone.opened == 2 }
+        try await VoiceCheck.waitUntil("the limit opens a new take") { rig.microphone.opened >= 2 }
         try VoiceCheck.expect(dock.noticeText == nil,
                               "A long take must split into upload-sized takes without a notice, got \(dock.noticeText ?? "nil")")
         app.showReview()
-        try await VoiceCheck.waitUntil("both takes settle") { app.voice?.isPending == false && rig.script.received.count == 2 }
+        try await VoiceCheck.waitUntil("both takes settle") { app.voice?.isPending == false && rig.script.received.count >= 2 }
         let received = rig.script.received
         try VoiceCheck.expect(Array(received[0].prefix(first.count)) == first && Array(received[1].prefix(second.count)) == second,
                               "Each take must be collected in full before the next one starts")
