@@ -204,13 +204,15 @@ final class NoticePill: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         label.font = Theme.font(Theme.textSize - 1, .semibold)
         label.textColor = Theme.ink
-        label.preferredMaxLayoutWidth = 460
+        label.preferredMaxLayoutWidth = 520
         label.setAccessibilityIdentifier("Voice status")
         buttons.spacing = 6
         buttons.isHidden = true
         pin(Frost(row, radius: Theme.noticeRadius, insets: NSEdgeInsets(top: 7, left: 16, bottom: 7, right: 8)), inside: self)
         heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        row.setCustomSpacing(8, after: buttons)
+        row.setCustomSpacing(12, after: buttons)
+        row.setHuggingPriority(.defaultHigh, for: .horizontal)
+        label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         row.wantsLayer = true
         hover = HoverWatch(self) { [weak self] in self?.countdown.hold($0) }
         _ = fader
@@ -270,6 +272,7 @@ final class NoticePill: NSView {
             buttons.addArrangedSubview(TileButton("Close", glyph: .cross, style: .icon, action: close))
         }
         buttons.isHidden = buttons.arrangedSubviews.isEmpty
+        row.edgeInsets.right = buttons.isHidden || notice.countdown != nil ? 8 : 0
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(text)

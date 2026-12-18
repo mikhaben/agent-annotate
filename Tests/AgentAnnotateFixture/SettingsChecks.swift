@@ -339,6 +339,7 @@ extension AnnotateApp {
         ]
         for (name, video, state) in states {
             let dock = RecordingDock(video: video) { _ in }
+            if (session.phase == .paused) != (name == "paused") { session.togglePause(keepsScreenshot: true) }
             session.select(name == "eraser" ? .eraser : .pen, at: session.frame)
             dock.update(session, state: state)
             try place(dock.view, in: frame, to: directory + "/dock-\(name).png")

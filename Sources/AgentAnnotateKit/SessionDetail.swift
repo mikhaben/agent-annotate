@@ -325,7 +325,7 @@ final class SessionDetail {
                 }
                 chip.identifier = NSUserInterfaceItemIdentifier("Show image \(shot + 1)")
                 chip.setAccessibilityLabel("Show image \(shot + 1)")
-                return stack([chip, words], spacing: 10, alignment: .top)
+                return spokenRow(chip, words)
             }
             let list = column(notes, spacing: 8)
             list.identifier = NSUserInterfaceItemIdentifier("spoken notes")

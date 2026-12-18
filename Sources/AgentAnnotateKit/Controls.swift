@@ -25,6 +25,17 @@ func stack(_ views: [NSView], axis: NSUserInterfaceLayoutOrientation = .horizont
 }
 
 @MainActor
+func spokenRow(_ chip: NSView, _ words: NSTextField) -> NSStackView {
+    let lines = NSView()
+    lines.translatesAutoresizingMaskIntoConstraints = false
+    let lineHeight = words.font.map { $0.ascender - $0.descender + $0.leading } ?? 0
+    let offset = ((chip.intrinsicContentSize.height - lineHeight) / 2).rounded()
+    pin(words, inside: lines, insets: NSEdgeInsets(top: max(0, offset), left: 0, bottom: 0, right: 0))
+    chip.widthAnchor.constraint(greaterThanOrEqualToConstant: 26).isActive = true
+    return stack([chip, lines], spacing: 10, alignment: .top)
+}
+
+@MainActor
 func column(_ views: [NSView], spacing: CGFloat) -> NSStackView {
     let column = stack(views, axis: .vertical, spacing: spacing)
     for view in views { view.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true }

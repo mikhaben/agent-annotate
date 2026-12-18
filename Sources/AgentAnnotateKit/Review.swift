@@ -106,13 +106,13 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         copyAction = copyCapture
         retry = DockButton("Retry", caption: "Retry", action: retryVoice)
         retry.compact = true
-        clean = DockButton("Capture screenshot", symbol: "camera", caption: "Capture screenshot", action: captureClean)
-        remove = DockButton("Remove screenshot", symbol: "trash", action: {})
+        clean = DockButton("Capture screenshot", icon: .scan, caption: "Capture screenshot", action: captureClean)
+        remove = DockButton("Remove screenshot", icon: .trash, action: {})
         remove.compact = true
         removeThumbnail = ThumbnailCross("Remove this screenshot")
         copy = ToolbarButton("Copy", glyph: .copy, go: true, title: "Copy", action: {})
-        back = DockButton("Previous screenshot", symbol: "chevron.left", action: {})
-        forward = DockButton("Next screenshot", symbol: "chevron.right", action: {})
+        back = DockButton("Previous screenshot", icon: .left, action: {})
+        forward = DockButton("Next screenshot", icon: .right, action: {})
         undoRemoval = DockButton("Undo", caption: "Undo", action: {})
         undoRemoval.compact = true
         discardButton = DockButton("Discard", caption: "Discard", action: discard)
@@ -273,7 +273,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
                 }
                 chip.identifier = NSUserInterfaceItemIdentifier("Show image \(shot + 1)")
                 chip.setAccessibilityLabel("Show image \(shot + 1)")
-                row = stack([chip, words], spacing: 10, alignment: .top)
+                row = spokenRow(chip, words)
             }
             spokenLines.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: spokenLines.widthAnchor).isActive = true

@@ -4,11 +4,12 @@ enum DockTheme {
     static let background = NSColor(srgbRed: 0.09, green: 0.09, blue: 0.102, alpha: 1)
     static let white = NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1)
     static let outline = NSColor.white.withAlphaComponent(0.10)
+    static let hover = NSColor.white.withAlphaComponent(0.18)
 }
 
 class DockButton: NSButton {
     let label: String
-    var symbol: String? { didSet { needsDisplay = true } }
+    var icon: Glyph? { didSet { if icon != oldValue { needsDisplay = true } } }
     var caption: String? { didSet { needsDisplay = true } }
     var badge: Int = 0 { didSet { needsDisplay = true } }
     var danger = false { didSet { needsDisplay = true } }
@@ -27,10 +28,10 @@ class DockButton: NSButton {
     private let actionBlock: () -> Void
     private var hover = false
 
-    init(_ label: String, symbol: String? = nil, caption: String? = nil, prominent: Bool = false,
+    init(_ label: String, icon: Glyph? = nil, caption: String? = nil, prominent: Bool = false,
          action: @escaping () -> Void) {
         self.label = label
-        self.symbol = symbol
+        self.icon = icon
         self.caption = caption
         self.prominent = prominent
         self.actionBlock = action
@@ -51,7 +52,7 @@ class DockButton: NSButton {
     override var intrinsicContentSize: NSSize {
         let size = (caption ?? "").size(withAttributes: [.font: captionFont])
         let height: CGFloat = compact ? 30 : 37
-        return NSSize(width: caption == nil ? height : ceil(size.width) + (compact ? 22 : 26) + (symbol == nil ? 0 : 25),
+        return NSSize(width: caption == nil ? height : ceil(size.width) + (compact ? 22 : 26) + (icon == nil ? 0 : 25),
                       height: height)
     }
 
@@ -67,23 +68,19 @@ class DockButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let tint = prominent ? Theme.onAccent : danger ? Theme.attentionInk : selected ? Theme.accent : DockTheme.white
-        let resting = compact && !prominent ? Theme.tile : NSColor.clear
+        let resting = compact ? DockTheme.outline : NSColor.clear
         let background = prominent ? Theme.accent : selected ? Theme.dockOn
-            : hover && isEnabled ? (danger ? Theme.attentionFill : DockTheme.outline) : resting
+            : hover && isEnabled ? (danger ? Theme.attentionFill : compact ? DockTheme.hover : DockTheme.outline) : resting
         background.withAlphaComponent(isEnabled ? background.alphaComponent : background.alphaComponent * 0.35).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
 
         let color = tint.withAlphaComponent(isEnabled ? 1 : 0.32)
         let attributes: [NSAttributedString.Key: Any] = [.font: captionFont, .foregroundColor: color]
         let textSize = (caption ?? "").size(withAttributes: attributes)
-        let iconWidth: CGFloat = symbol == nil ? 0 : 20
-        let gap: CGFloat = symbol == nil || caption == nil ? 0 : 6
+        let iconWidth: CGFloat = icon == nil ? 0 : 19
+        let gap: CGFloat = icon == nil || caption == nil ? 0 : 6
         let x = (bounds.width - iconWidth - gap - textSize.width) / 2
-        if let symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 17, weight: .medium).applying(.init(paletteColors: [color]))) {
-            image.draw(in: CGRect(x: x, y: (bounds.height - 20) / 2, width: 20, height: 20),
-                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
+        icon?.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: color)
         if let caption {
             caption.draw(at: CGPoint(x: x + iconWidth + gap, y: (bounds.height - textSize.height) / 2),
                          withAttributes: attributes)

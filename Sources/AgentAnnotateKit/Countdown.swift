@@ -72,12 +72,14 @@ final class CountdownLabel: NSTextField {
         isSelectable = false
         isBordered = false
         drawsBackground = false
+        cell?.wraps = false
         font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         textColor = Theme.inkSoft
         alignment = .center
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(greaterThanOrEqualToConstant: 14).isActive = true
         setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .horizontal)
         setAccessibilityElement(false)
         isHidden = true
     }

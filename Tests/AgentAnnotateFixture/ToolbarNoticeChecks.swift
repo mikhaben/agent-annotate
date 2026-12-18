@@ -22,17 +22,23 @@ extension ToolbarCheck {
         app.handle(.tool(.eraser))
         dock.view.frame = CGRect(origin: .zero, size: dock.view.fittingSize)
         dock.view.layoutSubtreeIfNeeded()
-        let clear = try SettingsCheck.control("Clear marks on this screen", in: dock.view, as: TileButton.self)
+        let clear = try VoiceCheck.button("Clear marks on this screen", in: dock.view)
         let eraser = try VoiceCheck.button("Eraser", in: dock.view)
         let at = clear.convert(clear.bounds, to: dock.view)
         let under = eraser.convert(eraser.bounds, to: dock.view)
         try VoiceCheck.expect(abs(at.midX - under.midX) < 1 && at.minY >= under.maxY && at.minY - under.maxY < 24
                               && at.width <= 30 && clear.toolTip == "Clear marks on this screen" && dock.noticeText == nil,
                               "Clear must be one small button right above the Eraser, got \(at) over \(under)")
-        clear.press()
+        clear.performClick(nil)
         try VoiceCheck.expect(session.marks.count == 0 && !dock.offersClear && dock.noticeText == "Cleared 2 marks"
                               && dock.noticeActions == ["Undo"] && dock.noticeCountdown == "5",
                               "Clearing must say how many marks went and count down from 5, got \(dock.noticeText ?? "nil") \(dock.noticeCountdown ?? "nil")")
+        dock.view.frame = CGRect(origin: .zero, size: dock.view.fittingSize)
+        dock.view.layoutSubtreeIfNeeded()
+        let undo = try VoiceCheck.button("Undo", in: pill(dock))
+        let words = undo.convert(undo.bounds, to: pill(dock))
+        try VoiceCheck.expect(pill(dock).bounds.width - words.maxX < 60 && pill(dock).bounds.width * 2 < dock.view.bounds.width,
+                              "The notice must hug its words, got \(pill(dock).bounds.width) wide in \(dock.view.bounds.width)")
         try await VoiceCheck.waitUntil("the countdown reaches 4", seconds: 3) { dock.noticeCountdown == "4" }
         app.undoClear()
         try VoiceCheck.expect(session.marks.count == 2 && session.visibleMarks.count == 2 && dock.noticeText == nil, "Undo must bring both marks back")
@@ -44,6 +50,10 @@ extension ToolbarCheck {
         try await VoiceCheck.waitUntil("the notice leaves after the countdown", seconds: 8) { dock.noticeText == nil }
         try VoiceCheck.expect(session.marks.count == 0 && app.cleared == nil, "The marks must stay cleared")
         app.teardown()
+    }
+
+    static func pill(_ dock: RecordingDock) -> NSView {
+        (dock.view as? NSStackView)?.arrangedSubviews.first { $0 is NoticePill } ?? NSView()
     }
 
     static func hover(_ view: NSView, _ on: Bool) throws {

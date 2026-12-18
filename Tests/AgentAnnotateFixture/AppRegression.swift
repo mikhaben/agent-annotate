@@ -562,7 +562,7 @@ extension AnnotateApp {
     }
 
     private static func clearMarks(in view: NSView) throws {
-        try SettingsCheck.press("Clear marks on this screen", in: view)
+        try VoiceCheck.button("Clear marks on this screen", in: view).performClick(nil)
     }
 
     private static func button(_ identity: String, in view: NSView) throws -> DockButton {

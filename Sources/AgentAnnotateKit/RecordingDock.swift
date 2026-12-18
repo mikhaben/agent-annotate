@@ -56,7 +56,7 @@ final class CaptureStackButton: DockButton {
 
     override var intrinsicContentSize: NSSize {
         let digits = ceil(String(count).size(withAttributes: [.font: Self.countFont]).width)
-        return NSSize(width: 12 + timeWidth + 44 + 8 + digits + 10, height: 37)
+        return NSSize(width: 10 + timeWidth + 40 + 8 + digits + 8, height: 37)
     }
 
     var slot: CGRect { CGRect(x: 10 + timeWidth, y: 6, width: 40, height: 25) }
@@ -134,7 +134,7 @@ final class RecordingDock {
     private let cancel: ToolbarButton
     private let finish: ToolbarButton
     private let notice = NoticePill()
-    private let clear: TileButton
+    private let clear: DockButton
     private let clearRow = NSView()
     private let clearFader: Fader
 
@@ -151,12 +151,13 @@ final class RecordingDock {
         pause = ToolbarButton("Pause", glyph: .pause) { action(.pause) }
         cancel = ToolbarButton("Cancel", glyph: .cross) { action(.cancel) }
         finish = ToolbarButton("Finish", glyph: .check, go: true) { action(.finish) }
-        clear = TileButton("Clear marks on this screen", glyph: .trash, style: .danger) { action(.clear) }
+        clear = DockButton("Clear marks on this screen", icon: .trash) { action(.clear) }
         let buttons = horizontal([captures, add, toolbarDivider(), pointer, toolbarDivider()] + shapes
                                  + [toolbarDivider(), eraser, toolbarDivider(), undo, redo, toolbarDivider(), voice, pause,
                                     toolbarDivider(), cancel, finish])
         let toolbar = Frost(buttons, radius: Theme.toolbarRadius, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
-        let clearFrost = Frost(clear, radius: 13, insets: NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3))
+        clear.compact = true
+        let clearFrost = Frost(clear, radius: Theme.controlRadius, insets: NSEdgeInsets())
         clearFader = Fader(clearRow)
         clearRow.translatesAutoresizingMaskIntoConstraints = false
         clearRow.addSubview(clearFrost)
@@ -167,7 +168,7 @@ final class RecordingDock {
         stack.spacing = 10
         stack.setCustomSpacing(6, after: clearRow)
         NSLayoutConstraint.activate([
-            notice.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+            notice.widthAnchor.constraint(lessThanOrEqualToConstant: 840),
             clearRow.widthAnchor.constraint(equalTo: toolbar.widthAnchor),
             clearFrost.topAnchor.constraint(equalTo: clearRow.topAnchor),
             clearFrost.bottomAnchor.constraint(equalTo: clearRow.bottomAnchor),
