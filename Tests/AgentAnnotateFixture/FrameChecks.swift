@@ -33,6 +33,11 @@ struct FrameReport {
     static func show(_ name: String, milliseconds: Double, blocking: Double) {
         print(line(name, String(format: "%.1f in all", milliseconds), String(format: "%.1f blocking", blocking)))
     }
+
+    static func limit(_ what: String, _ value: Double, _ ceiling: Double, _ unit: String) throws {
+        try VoiceCheck.expect(value <= ceiling, String(format: "%@: %.1f %@, over the limit of %.0f %@", what, value, unit, ceiling, unit))
+    }
+
     static func show(_ name: String, megabytes: Double) { print(line(name, String(format: "%.0f MB", megabytes))) }
 }
 
@@ -82,7 +87,9 @@ extension AnnotateApp {
         try await stage.take(screenshots: 5, marks: 1)
         let few = Meter.footprint
         try await stage.take(screenshots: 30, marks: 100)
-        FrameReport.show("\(display.name) memory held per screenshot", megabytes: (Meter.footprint - few) / 25)
+        let held = (Meter.footprint - few) / 25
+        FrameReport.show("\(display.name) memory held per screenshot", megabytes: held)
+        try FrameReport.limit("Memory held per screenshot", held, 10, "MB")
         var shown = 0
         stage.app.showViewer = { images, _ in shown = images.count }
         let opening = stage.meter()
@@ -91,12 +98,14 @@ extension AnnotateApp {
         while shown == 0 { try await opening.idle(until: 0) }
         FrameReport.show("\(display.name) opening the viewer on 30 screenshots", milliseconds: Meter.wall - began,
                          blocking: max(opening.totals.max() ?? 0, opening.longestBetween))
+        try FrameReport.limit("Main-thread work opening the viewer on 30 screenshots", opening.longestWork, 100, "ms")
         let finishing = stage.meter()
         began = Meter.wall
         finishing.measure { stage.app.finish() }
         while stage.app.landing == nil { try await finishing.idle(until: 0) }
         FrameReport.show("\(display.name) Finish with 30 screenshots, to the clipboard", milliseconds: Meter.wall - began,
                          blocking: max(finishing.totals.max() ?? 0, finishing.longestBetween))
+        try FrameReport.limit("Main-thread work in Finish with 30 screenshots", finishing.longestWork, 100, "ms")
         try VoiceCheck.expect(shown == 30 && stage.rig.pasteboard.pasteboardItems?.count == 30, "Finish must copy the 30 screenshots")
     }
 
@@ -210,11 +219,14 @@ extension AnnotateApp {
         }
         guard app.settings == nil else { throw VoiceFailure(message: "Settings opened early") }
         let opened = Meter.wall
+        let spent = Meter.cpu
         let page = try HistoryUI.page(app)
+        let opening = Meter.cpu - spent
         guard let window = app.settings?.window, let scroll = page.content.enclosingScrollView else {
             throw VoiceFailure(message: "History did not open")
         }
         FrameReport.show("History, opening 100 sessions", milliseconds: Meter.wall - opened, blocking: Meter.wall - opened)
+        try FrameReport.limit("Main-thread work opening 100 sessions", opening, 500, "ms")
         try VoiceCheck.expect(page.sessions.count == 100, "History must list the 100 stored sessions")
         let first = FrameMeter([window])
         first.measure {}
@@ -228,7 +240,11 @@ extension AnnotateApp {
             scroll.reflectScrolledClipView(scroll.contentView)
         }
         FrameReport.show("History, scrolling 100 sessions in 2 s", meter)
-        try await step("History, refreshing the list after a save", [window]) { page.refresh() }
+        try FrameReport.limit("Views drawn per scroll step", Double(meter.ticks.map(\.views).max() ?? 0), 60, "views")
+        let unchanged = try await step("History, focusing the window with nothing changed", [window]) { page.refresh() }
+        try FrameReport.limit("Views drawn when nothing changed", Double(unchanged.ticks[0].views), 0, "views")
+        try FileManager.default.removeItem(at: store.root.appendingPathComponent("session 050"))
+        try await step("History, refreshing the list after a change", [window]) { page.refresh() }
         try await step("History, opening a session of 10 screenshots", [window]) { page.open("session 000") }
         var viewer: SessionViewer?
         try await step("Viewer, opening a stored screenshot", []) {
@@ -240,14 +256,17 @@ extension AnnotateApp {
         let pictures = FrameMeter([viewer.panel])
         try await pictures.pace(9, every: 250) { _ in viewer.step(1) }
         FrameReport.show("Viewer, stepping through 10 screenshots", pictures)
+        try FrameReport.limit("Views drawn per viewer step", Double(pictures.ticks.map(\.views).max() ?? 0), 10, "views")
         viewer.close()
         app.settings?.window.close()
     }
 
-    private static func step(_ name: String, _ windows: [NSWindow], _ act: () -> Void) async throws {
+    @discardableResult
+    private static func step(_ name: String, _ windows: [NSWindow], _ act: () -> Void) async throws -> FrameMeter {
         let meter = FrameMeter(windows)
         meter.measure(act)
         try await meter.idle(until: Meter.wall + 500)
         FrameReport.show(name, meter)
+        return meter
     }
 }

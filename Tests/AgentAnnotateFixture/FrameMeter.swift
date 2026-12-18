@@ -107,6 +107,7 @@ final class FrameMeter {
 
     var totals: [Double] { ticks.map(\.total) }
     var longestBetween: Double { between.max() ?? 0 }
+    var longestWork: Double { max(ticks.map(\.cpu).max() ?? 0, longestBetween) }
 
     func settle() {
         for window in windows { window.displayIfNeeded() }

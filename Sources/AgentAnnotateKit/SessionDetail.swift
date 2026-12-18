@@ -8,10 +8,9 @@ final class ShotTile: HoverControl {
     let number: Int
 
     @MainActor
-    init(number: Int, image: CGImage?, width: CGFloat, copy: TileButton, reveal: TileButton, open: @escaping () -> Void) {
+    init(number: Int, width: CGFloat, copy: TileButton, reveal: TileButton, open: @escaping () -> Void) {
         self.number = number
         thumb = ThumbView(width: width, height: (width * 0.62).rounded())
-        thumb.image = image
         actions = stack([copy, reveal], spacing: 2)
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier("screenshot \(number)")
@@ -225,11 +224,11 @@ final class SessionDetail {
                 guard let self, let url = session.screenshot(index) else { return }
                 app.reveal(url)
             }
-            let tile = ShotTile(number: number, image: keeper?.store.thumbnail(session, index, maxPixels: Int(tileWidth * 2)),
-                                width: tileWidth, copy: copy, reveal: reveal) { [weak self] in
+            let tile = ShotTile(number: number, width: tileWidth, copy: copy, reveal: reveal) { [weak self] in
                 guard let self else { return }
                 app.openStoredViewer(session, at: index)
             }
+            if let store = keeper?.store { tile.thumb.show(index, of: session, from: store, maxPixels: Int(tileWidth * 2)) }
             current.append(tile)
             if current.count == 2 {
                 rows.append(stack(current, spacing: gap, alignment: .top))

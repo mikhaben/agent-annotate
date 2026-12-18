@@ -16,6 +16,19 @@ enum HistoryUI {
         return view
     }
 
+    static func thumbnailsLoaded(_ app: AnnotateApp) async throws {
+        let view = try view(app)
+        try await VoiceCheck.waitUntil("the thumbnails load") {
+            VoiceCheck.subviews(of: view).allSatisfy { ($0 as? ThumbView)?.isLoading != true }
+        }
+    }
+
+    static func render(_ app: AnnotateApp, to directory: String, name: String) async throws {
+        _ = try page(app)
+        try await thumbnailsLoaded(app)
+        try SettingsCheck.render(app, .history, to: directory, name: name)
+    }
+
     static func key(_ page: HistoryPage, _ code: Int, _ characters: String) throws {
         page.content.keyDown(with: try VoiceCheck.key(UInt16(code), characters))
     }
@@ -306,49 +319,52 @@ extension AnnotateApp {
         let app = HistoryCheck.app(rig, root: root)
         guard let keeper = app.history else { throw VoiceFailure(message: "History is missing") }
         defer { keeper.stop() }
-        try SettingsCheck.render(app, .history, to: directory, name: "history-empty")
+        try await HistoryUI.render(app, to: directory, name: "history-empty")
         try await HistoryUI.seed(keeper.store)
         app.settings?.show(.general)
-        try SettingsCheck.render(app, .history, to: directory, name: "history")
+        try await HistoryUI.render(app, to: directory, name: "history")
         let page = try HistoryUI.page(app)
         let voiced = page.sessions[0]
         page.open(voiced.id)
-        try SettingsCheck.render(app, .history, to: directory, name: "history-session")
+        try await HistoryUI.render(app, to: directory, name: "history-session")
         rig.script.hold()
         keeper.transcribeAgain(voiced.id)
-        try SettingsCheck.render(app, .history, to: directory, name: "history-transcribing")
+        try await HistoryUI.render(app, to: directory, name: "history-transcribing")
         rig.script.release()
         try await HistoryCheck.waitIdle(keeper)
         app.settings?.toast.dismiss()
         app.openStoredViewer(voiced, at: 0)
         if let viewer = app.viewer, let content = viewer.panel.contentView {
             viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+            await viewer.loading?.value
             try SettingsCheck.png(content, to: directory + "/viewer-history.png")
             viewer.close()
             app.showViewer(try [HistoryCheck.png(0.2, width: 1280, height: 800), HistoryCheck.png(0.7, width: 1280, height: 800)], 0)
             viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+            await viewer.loading?.value
             try SettingsCheck.png(content, to: directory + "/viewer-live.png")
             viewer.close()
             try await keeper.store.save(try HistoryUI.unplaced(started: Date(timeIntervalSinceNow: -3000)))
             if let unplaced = keeper.store.sessions().first(where: { $0.title == "Unplaced" }) {
                 app.openStoredViewer(unplaced, at: 1)
                 viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+                await viewer.loading?.value
                 try SettingsCheck.png(content, to: directory + "/viewer-unplaced.png")
                 viewer.close()
                 try keeper.store.remove(unplaced.id)
             }
         }
         app.showHistoryNotice(HistoryNotice(text: "Couldn’t copy: a screenshot of this session is missing from its folder.", alert: true))
-        try SettingsCheck.render(app, .history, to: directory, name: "history-alert")
+        try await HistoryUI.render(app, to: directory, name: "history-alert")
         try SettingsCheck.press("Delete session", in: try HistoryUI.view(app))
-        try SettingsCheck.render(app, .history, to: directory, name: "history-deleted")
+        try await HistoryUI.render(app, to: directory, name: "history-deleted")
         keeper.commitDeletion(voiced.id)
         try await keeper.store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * 24 * 3600), target: "Expired"))
         try FileManager.default.createDirectory(at: keeper.store.root.appendingPathComponent("broken", isDirectory: true),
                                                 withIntermediateDirectories: true)
         app.settings?.show(.general)
         keeper.purge()
-        try SettingsCheck.render(app, .history, to: directory, name: "history-purge")
+        try await HistoryUI.render(app, to: directory, name: "history-purge")
         app.settings?.window.close()
     }
 }

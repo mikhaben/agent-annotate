@@ -43,6 +43,8 @@ final class SessionStore: SessionArchive {
     let root: URL
     private let discard: Discard
     private let thumbnails = NSCache<NSString, CGImage>()
+    private let decoding = PixelBudget()
+    private var revisions: [String: Int] = [:]
     private(set) var hidden: Set<String> = []
     private var writing: Task<Void, Never>?
     private var saves = 0
@@ -79,7 +81,7 @@ final class SessionStore: SessionArchive {
         let reached = reached
         let saved = try await write { root in try Self.commit(session, root: root, reached: reached) }
         keep(saved.id)
-        forgetThumbnails()
+        revisions[saved.id, default: 0] += 1
         if saved.hasVideo { measure(saved.id) }
         changed?()
     }
@@ -311,7 +313,7 @@ final class SessionStore: SessionArchive {
         let folder = root.appendingPathComponent(id, isDirectory: true)
         defer {
             hidden.remove(id)
-            forgetThumbnails()
+            revisions[id, default: 0] += 1
             changed?()
         }
         guard files.fileExists(atPath: folder.path) else { return }
@@ -374,21 +376,36 @@ final class SessionStore: SessionArchive {
         session.screenshot(index).flatMap { try? Data(contentsOf: $0) }
     }
 
-    func thumbnail(_ session: StoredSession, _ index: Int, maxPixels: Int) -> CGImage? {
+    private func thumbnailKey(_ session: StoredSession, _ index: Int, _ maxPixels: Int) -> NSString {
+        "\(session.id)/\(revisions[session.id, default: 0])/\(index)/\(maxPixels)" as NSString
+    }
+
+    func readyThumbnail(_ session: StoredSession, _ index: Int, maxPixels: Int) -> CGImage? {
+        thumbnails.object(forKey: thumbnailKey(session, index, maxPixels))
+    }
+
+    func thumbnail(_ session: StoredSession, _ index: Int, maxPixels: Int) async -> CGImage? {
+        if let ready = readyThumbnail(session, index, maxPixels: maxPixels) { return ready }
         guard let url = session.screenshot(index) else { return nil }
-        let key = "\(session.id)/\(index)/\(maxPixels)" as NSString
-        if let cached = thumbnails.object(forKey: key) { return cached }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-              ] as CFDictionary) else { return nil }
+        let key = thumbnailKey(session, index, maxPixels)
+        guard let image = await Self.shrink(url, maxPixels: maxPixels, budget: decoding) else { return nil }
         thumbnails.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }
 
-    private func forgetThumbnails() {
-        thumbnails.removeAllObjects()
+    @concurrent
+    private static func shrink(_ url: URL, maxPixels: Int, budget: PixelBudget) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = size[kCGImagePropertyPixelWidth] as? Int, let height = size[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        let lease = await budget.lease(width * height * 4)
+        defer { withExtendedLifetime(lease) {} }
+        guard !Task.isCancelled else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ] as CFDictionary)
     }
 }

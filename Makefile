@@ -69,6 +69,8 @@ swift-check: fixture-binary
 	./$(FIXTURE) --screenshots
 	./$(FIXTURE) --shortcuts
 	./$(FIXTURE) --history
+	./$(FIXTURE) --frames finish
+	./$(FIXTURE) --frames history
 
 fixture: fixture-binary
 	@test -n "$(OUT)" || (echo 'Set OUT to the receipt directory.' >&2; exit 2)

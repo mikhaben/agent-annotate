@@ -65,6 +65,8 @@ final class SceneShots {
 
     init(budget: PixelBudget = PixelBudget()) { self.budget = budget }
 
+    var isDrawing: Bool { scenes.values.contains { $0.drawing != nil } }
+
     func holds(_ id: UInt64) -> Bool { scenes[id] != nil }
 
     func matches(_ id: UInt64, _ shot: LandedShot) -> Bool {

@@ -318,6 +318,8 @@ extension AnnotateApp {
         let session = try rig.session()
         try await VoiceCheck.mark(session)
         try await VoiceCheck.mark(session)
+        _ = session.recentThumbnails(2, height: 25)
+        try await VoiceCheck.waitUntil("the captures stack is drawn") { !session.shots.isDrawing }
         let action = { (title: String, style: NoticeAction.Style) in NoticeAction(title: title, style: style) {} }
         let states: [(String, Bool, DockState)] = [
             ("recording", false, DockState(voice: true, level: 0.08)),

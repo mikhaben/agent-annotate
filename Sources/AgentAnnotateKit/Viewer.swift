@@ -35,6 +35,7 @@ final class SessionViewer {
     private(set) var index = 0
     private(set) var isOpen = false
     private var pinned: String?
+    private(set) var loading: Task<Void, Never>?
     private unowned let app: AnnotateApp
 
     init(app: AnnotateApp) {
@@ -51,7 +52,9 @@ final class SessionViewer {
     }
 
     private func makeContent() -> NSView {
-        let root = Surface(fill: Theme.srgb(0x0A0A0B, 0.94), radius: 0)
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = Theme.srgb(0x0A0A0B, 0.94).cgColor
         root.translatesAutoresizingMaskIntoConstraints = true
         counter.font = Theme.mono(13.5)
         counter.alignment = .center
@@ -188,7 +191,7 @@ final class SessionViewer {
         }
         index = max(0, min(index, count - 1))
         counter.stringValue = count == 0 ? "Nothing captured yet" : "Screenshot \(index + 1) of \(count)"
-        picture.image = image(index)
+        showPicture()
         back.isEnabled = index > 0
         forward.isEnabled = index < count - 1
         copy.isEnabled = count > 0
@@ -217,7 +220,27 @@ final class SessionViewer {
         return manifest.untranscribed ? Self.untranscribedWords : Self.silentWords
     }
 
-    func image(_ index: Int) -> NSImage? { data(index).flatMap(NSImage.init(data:)) }
+    private func showPicture() {
+        loading?.cancel()
+        let shown = data(index)
+        let space = (panel.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
+        loading = Task { [weak self] in
+            let image = await Self.decode(shown, for: space)
+            guard !Task.isCancelled, let self, isOpen else { return }
+            picture.image = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        }
+    }
+
+    @concurrent
+    private static func decode(_ png: Data?, for space: CGColorSpace?) async -> CGImage? {
+        guard let png, let image = try? InkDrawing.image(png),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                                          | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
+    }
 
     func data(_ index: Int) -> Data? {
         switch content {
@@ -261,6 +284,8 @@ final class SessionViewer {
     func close() {
         guard isOpen else { return }
         isOpen = false
+        loading?.cancel()
+        picture.image = nil
         player?.stop()
         toast.dismiss()
         panel.orderOut(nil)
