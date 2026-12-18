@@ -345,7 +345,7 @@ extension AnnotateApp {
             do {
                 try await video.follow(capture.resolve(session.target, including: overlayWindow))
             } catch {
-                if !Task.isCancelled, session.phase == .recording {
+                if !Task.isCancelled, session.phase == .recording, finishClock == nil {
                     pauseVideo()
                     startVideo()
                 }

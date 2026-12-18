@@ -162,7 +162,7 @@ extension AnnotateApp {
             landing.saving = true
             self.landing = landing
             refreshLanding()
-            presentDock(dock, landing.pasted == nil)
+            if !askingQuit { presentDock(dock, landing.pasted == nil) }
             updateSession()
             await saveToHistory()
             landingJob = nil
