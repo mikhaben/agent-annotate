@@ -548,7 +548,7 @@ extension AnnotateApp {
         guard let session, session.phase != .closed, hasWork else { return .terminateNow }
         let choice = askQuit(about: session)
         guard choice != .cancel else { return .terminateCancel }
-        if landing != nil || landingJob != nil { return decideQuit(reply: reply) }
+        if landing != nil || landingJob != nil || self.session !== session { return decideQuit(reply: reply) }
         if choice == .keep {
             quitReply = reply
             keepForQuit(session)
@@ -575,6 +575,7 @@ extension AnnotateApp {
         if voice != nil { kept += " and the voice take" }
         let choice = environment.askQuit("Annotate is recording.", "Quitting now keeps \(kept) in History without copying them.")
         askingQuit = false
+        guard self.session === session else { return choice }
         if session.phase != .review { for panel in hidden where panel !== dock { panel.orderFrontRegardless() } }
         if hidden.contains(dock) { presentDock(dock, true) }
         if choice == .cancel, wasRecording, session.phase == .paused { togglePause() }

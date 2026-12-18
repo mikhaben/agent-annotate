@@ -6,6 +6,7 @@ extension JourneyCheck {
     static let quitChecks: [(String, @MainActor () async throws -> Void)] = [
         ("quit keeps a live take", quitKeepsLiveTake), ("quit question", quitQuestion), ("quit from review", quitFromReview),
         ("quit declined", quitDeclined), ("discard while quitting", discardWhileQuitting),
+        ("result closed behind the quit question", closedBehindQuestion),
     ]
 
     static func quitKeepsLiveTake() async throws {
@@ -94,6 +95,27 @@ extension JourneyCheck {
         try await VoiceCheck.waitUntil("the finish lands") { !replies.isEmpty }
         try VoiceCheck.expect(replies == [true] && rig.archive.saved.count == 2, "A sheet must not stop Finish and Copy, got \(replies)")
         sheeted.teardown()
+    }
+
+    static func closedBehindQuestion() async throws {
+        for (choice, expected) in [(QuitChoice.keep, NSApplication.TerminateReply.terminateNow),
+                                   (.finish, .terminateNow), (.cancel, .terminateCancel)] {
+            let rig = try VoiceRig(key: nil)
+            defer { rig.finish() }
+            rig.quitChoice = choice
+            let app = rig.app(voice: false)
+            let session = try rig.session(at: CGPoint(x: -20_000, y: -20_000))
+            _ = app.attachVoiceFixture(session)
+            let overlay = DrawingOverlay(session: session, validateStart: { true })
+            app.overlay = overlay
+            overlay.panel.orderFrontRegardless()
+            app.updateSession()
+            try await VoiceCheck.mark(session)
+            rig.quitAsked = { app.teardown() }
+            let reply = app.decideQuit { _ in }
+            try VoiceCheck.expect(reply == expected && app.quitReply == nil && !app.keepingForQuit && !overlay.panel.isVisible,
+                                  "A session that closed behind the quit question must neither hold Quit nor come back, got \(reply.rawValue) for \(choice), overlay \(overlay.panel.isVisible)")
+        }
     }
 
     static func quitDeclined() async throws {
