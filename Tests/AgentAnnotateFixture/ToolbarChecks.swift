@@ -16,6 +16,7 @@ extension AnnotateApp {
 @MainActor
 enum ToolbarCheck {
     static let markChecks: [(String, @MainActor () async throws -> Void)] = [
+        ("a picture that moves", movingPicture), ("a mark after undo", markAfterUndo),
         ("a visit to the app", visitEndsScreenshot), ("New screenshot", newScreenshot), ("New screenshot while saving", endsWhileSaving),
         ("undo across screenshots", undoAcrossScreenshots), ("old marks stay out", oldMarksStayOut),
         ("saving keeps the stroke", savingKeepsStroke), ("layers match the export", layersMatch), ("drag", dragIsLocal),
@@ -59,6 +60,66 @@ enum ToolbarCheck {
 
     static func press(_ app: AnnotateApp, _ code: Int, _ key: String, _ flags: NSEvent.ModifierFlags = []) throws {
         try VoiceCheck.expect(app.key(try ShortcutCheck.event(code, key, flags)), "\(key) must be handled while recording")
+    }
+
+    static func backgrounds(_ session: CaptureSession) throws -> [CGFloat] {
+        try session.markedExport().images.map { CGFloat(try pixels(InkDrawing.image($0), scale: 1)[0]) / 255 }
+    }
+
+    static func near(_ found: [CGFloat], _ expected: [CGFloat]) -> Bool {
+        found.count == expected.count && zip(found, expected).allSatisfy { abs($0 - $1) < 0.05 }
+    }
+
+    static func short(_ session: CaptureSession, y: CGFloat) async {
+        await stroke(session, [CGPoint(x: 10, y: y), CGPoint(x: 30, y: y)])
+    }
+
+    static func movingPicture() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let app = rig.app(voice: false)
+        let session = try rig.session()
+        _ = app.attachVoiceFixture(session)
+        await short(session, y: 10)
+        app.handle(.tool(.arrow))
+        await short(session, y: 20)
+        let shown = try backgrounds(session)
+        try VoiceCheck.expect(session.screenshotCount == 1 && session.visibleMarks.count == 2 && near(shown, [0.75]),
+                              "A picture that changes between two marks must stay one screenshot with both marks and the newest picture, "
+                              + "got \(session.screenshotCount) with \(session.visibleMarks.count) marks over \(shown)")
+        session.updateFrame(CGRect(x: 8, y: 8, width: 40, height: 40))
+        await short(session, y: 30)
+        try VoiceCheck.expect(session.screenshotCount == 1, "A window that only moved must keep its screenshot")
+        session.updateFrame(CGRect(x: 8, y: 8, width: 60, height: 40))
+        try VoiceCheck.expect(session.visibleMarks.isEmpty, "Marks must leave a target whose size changed")
+        await short(session, y: 30)
+        try VoiceCheck.expect(session.screenshotCount == 2, "A changed size must start a new screenshot")
+        app.teardown()
+    }
+
+    static func markAfterUndo() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let app = rig.app(voice: false)
+        let session = try rig.session()
+        _ = app.attachVoiceFixture(session)
+        await short(session, y: 10)
+        app.handle(.tool(nil))
+        app.handle(.tool(.pen))
+        await short(session, y: 20)
+        app.handle(.undo)
+        app.handle(.undo)
+        try VoiceCheck.expect(session.visibleMarks.map(\.points.first?.y) == [10], "Undo must show the screenshot from before the visit")
+        session.begin(at: CGPoint(x: 10, y: 30))
+        let left = session.settledMarks.isEmpty
+        session.end(at: CGPoint(x: 30, y: 30))
+        await session.pendingMark?.value
+        let shown = try backgrounds(session)
+        try VoiceCheck.expect(near(shown, [0.47, 1]),
+                              "A mark drawn after undo reaches a finished screenshot must not replace that screenshot's picture, got \(shown)")
+        try VoiceCheck.expect(left && session.visibleMarks.map(\.points.first?.y) == [30],
+                              "The finished screenshot's marks must leave as the new stroke starts")
+        app.teardown()
     }
 
     static func visitEndsScreenshot() async throws {

@@ -51,6 +51,7 @@ final class CaptureSession {
     private var decoded: [UInt64: CGImage] = [:]
     private var nextScene: UInt64 = 1
     private var displayedScene: UInt64?
+    private var openScene: UInt64?
     private var endsWhenSaved = false
     private var cleanShot: Task<Void, Never>?
     private var shotTimes: [UInt64: UInt64] = [:]
@@ -154,18 +155,23 @@ final class CaptureSession {
     }
 
     private func endScreenshot() {
-        if savingMark { endsWhenSaved = true } else { displayedScene = nil }
+        if savingMark { endsWhenSaved = true } else { closeScene() }
+    }
+
+    private func closeScene() {
+        displayedScene = nil
+        openScene = nil
     }
 
     func updateFrame(_ bounds: CGRect) {
-        if bounds.size != frame.size { displayedScene = nil }
+        if bounds.size != frame.size { closeScene() }
         frame = bounds
     }
 
     func retarget(_ next: CaptureTarget, frame bounds: CGRect) {
         releasePointer()
         target = next
-        displayedScene = nil
+        closeScene()
         frame = bounds
         changed?()
     }
@@ -176,6 +182,7 @@ final class CaptureSession {
         else { return }
         var shot: Task<CapturedFrame, any Error>?
         if tool.leavesMark {
+            displayedScene = openScene
             let expected = frame
             shot = Task {
                 try Task.checkCancellation()
@@ -271,7 +278,7 @@ final class CaptureSession {
     private func settlePointer() {
         pointer = .idle
         doomed = []
-        if endsWhenSaved { displayedScene = nil }
+        if endsWhenSaved { closeScene() }
         endsWhenSaved = false
     }
 
@@ -436,7 +443,7 @@ final class CaptureSession {
         abandonReview()
         scenes.removeAll()
         decoded.removeAll()
-        displayedScene = nil
+        closeScene()
         shotTimes.removeAll()
         text = ""
         spoken.removeAll()
@@ -454,20 +461,15 @@ final class CaptureSession {
     private func save(_ result: CapturedFrame, gesture: Gesture) throws -> Bool {
         guard phase == .recording, frame == result.frame else { throw CaptureIssue.targetMoved }
         let png = try InkDrawing.png(result.image)
-        let scene: UInt64
-        if let displayedScene, let last = scenes[displayedScene], last.size == result.frame.size,
-           last.png == png {
-            scene = displayedScene
-        } else {
-            scene = nextScene
-            nextScene += 1
-        }
+        let scene = openScene ?? nextScene
         guard marks.add(scene: scene, tool: gesture.tool, points: gesture.points) else { return false }
         let fresh = scenes[scene] == nil
+        nextScene = max(nextScene, scene + 1)
         scenes[scene] = Scene(size: result.frame.size, png: png, target: target)
         decoded[scene] = result.image
         if shotTimes[scene] == nil { shotTimes[scene] = result.captured }
         displayedScene = scene
+        openScene = scene
         message = nil
         pruneScenes()
         if fresh { shutter?() }

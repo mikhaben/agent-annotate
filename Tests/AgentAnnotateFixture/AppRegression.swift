@@ -528,6 +528,7 @@ extension AnnotateApp {
         for index in 0..<(twoScenes ? 2 : 1) {
             color = CGColor(gray: index == 0 ? 0.2 : 0.8, alpha: 1)
             session.select(.pen, at: bounds)
+            session.newScreenshot()
             session.begin(at: CGPoint(x: 10, y: 10))
             session.end(at: CGPoint(x: 15, y: 15))
             await session.pendingMark?.value
@@ -614,6 +615,7 @@ private final class LastGestureFixture {
 
     func beginLast() {
         session.select(.pen, at: bounds)
+        session.newScreenshot()
         session.begin(at: CGPoint(x: 20, y: 20))
     }
 

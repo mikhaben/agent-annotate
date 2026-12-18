@@ -81,6 +81,7 @@ private final class Fixtures {
         try require(session.marks.count == 1, "The first gesture must survive the pass-through transition")
 
         current = second
+        session.newScreenshot()
         try click("Arrow", in: dock.view)
         overlay.canvas.start?(inner)
         overlay.canvas.move?(arrowEnd)

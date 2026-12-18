@@ -471,13 +471,13 @@ final class VoiceRig {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { throw VoiceFailure(message: "Could not allocate generated pixels") }
         var shade: CGFloat = 0.1
-        return CaptureSession(target: .display(1, region: bounds), frame: bounds) { [unowned self] _ in
+        return CaptureSession(target: .display(1, region: bounds), frame: bounds) { [unowned self] expected in
             if holdingShots { await withCheckedContinuation { shotWaiters.append($0) } }
             shade += 0.3
             context.setFillColor(CGColor(gray: shade, alpha: 1))
             context.fill(CGRect(origin: .zero, size: bounds.size))
             guard let image = context.makeImage() else { throw CaptureIssue.noImage }
-            return CapturedFrame(image: image, frame: bounds, captured: clock)
+            return CapturedFrame(image: image, frame: expected, captured: clock)
         }
     }
 }
@@ -504,6 +504,7 @@ enum VoiceCheck {
 
     static func mark(_ session: CaptureSession) async throws {
         session.select(.pen, at: session.frame)
+        session.newScreenshot()
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 15, y: 15))
         await session.pendingMark?.value
