@@ -32,7 +32,7 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--settings` | [Settings](../docs/features/settings.md): General, Links, provider keys; [Voice notes](../docs/features/voice-notes.md) provider and model |
 | `--transformations` | [Transformations](../docs/features/transformations.md) |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
-| `--history` | [History](../docs/features/history.md): store, replace, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
+| `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
 | `--check-bundle-info <plist> <binary>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
 | `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the picker and review; run by `make fixture`, not `make check` |

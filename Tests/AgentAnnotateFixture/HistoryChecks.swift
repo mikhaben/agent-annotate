@@ -123,14 +123,15 @@ extension AnnotateApp {
     static func checkHistory() async throws {
         try checkManifestParsing()
         try await checkStoreSave()
-        try checkStoreFailures()
-        try checkUnreadable()
-        try checkRetention()
+        try await checkSaveOffMain()
+        try await checkStoreFailures()
+        try await checkUnreadable()
+        try await checkRetention()
         try await checkTranscribeAgain()
         try await checkHistoryPage()
         try await checkSessionDetail()
-        try checkViewer()
-        print("History store, replace, failure, unreadable, retention, page, detail, viewer and Transcribe again checks passed")
+        try await checkViewer()
+        print("History store, replace, off-main save, failure, unreadable, retention, page, detail, viewer and Transcribe again checks passed")
     }
 
     private static func checkManifestParsing() throws {
@@ -175,7 +176,7 @@ extension AnnotateApp {
                                   copiedText: session.copiedText, instructions: session.instructions, spokenNotes: session.spokenNotes,
                                   screenshots: session.screenshots, video: video, voice: session.voice,
                                   voiceProvider: session.voiceProvider, voiceModel: session.voiceModel, notesShots: session.notesShots)
-        try store.save(session)
+        try await store.save(session)
         let saved = store.sessions()
         try HistoryCheck.expect(saved.count == 1, "One finished session must make one History entry")
         guard let entry = saved.first, let manifest = entry.manifest else { throw VoiceFailure(message: "The saved session is unreadable") }
@@ -208,22 +209,62 @@ extension AnnotateApp {
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: store.root.path).filter { $0.hasPrefix(".") }
         try HistoryCheck.expect(leftovers.isEmpty, "A finished save must leave no staging folder: \(leftovers)")
         let resumed = try HistoryCheck.session(started: started, minutes: 5, target: "Today", shots: 3, instructions: "Again")
-        try store.save(resumed)
+        try await store.save(resumed)
         let replaced = store.sessions()
         try HistoryCheck.expect(replaced.count == 1 && replaced.first?.id == entry.id,
                                 "Finishing the same session again must replace its entry in place")
         try HistoryCheck.expect(replaced.first?.manifest?.screenshots.count == 3 && replaced.first?.manifest?.instructions == "Again",
                                 "The replaced entry must hold the latest finish")
-        try store.save(try HistoryCheck.session(started: started.addingTimeInterval(1), target: "Other"))
+        try await store.save(try HistoryCheck.session(started: started.addingTimeInterval(1), target: "Other"))
         try HistoryCheck.expect(store.sessions().count == 2, "A different session must get its own entry")
-        let started2 = Date(timeIntervalSinceNow: -60)
-        let long = try HistoryCheck.session(started: started2, voice: [HistoryCheck.take(seconds: 120, transcript: "long", screenshot: nil, first: nil)])
-        let clock = ContinuousClock.now
-        try store.save(long)
-        print("History save of a 120-second take took \(ContinuousClock.now - clock)")
     }
 
-    private static func checkStoreFailures() throws {
+    @MainActor
+    private final class SaveProgress {
+        var finished = 0
+    }
+
+    private static func checkSaveOffMain() async throws {
+        let root = try HistoryCheck.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = HistoryCheck.store(root)
+        let started = Date(timeIntervalSinceNow: -60)
+        let large = try HistoryCheck.session(started: started, target: "First",
+                                             voice: [HistoryCheck.take(seconds: 900, transcript: "long", screenshot: nil, first: nil)])
+        let latest = try HistoryCheck.session(started: started, target: "Second")
+        let progress = SaveProgress()
+        let clock = ContinuousClock()
+        let begun = clock.now
+        let first = Task { @MainActor in
+            defer { progress.finished += 1 }
+            try await store.save(large)
+        }
+        let second = Task { @MainActor in
+            defer { progress.finished += 1 }
+            try await store.save(latest)
+        }
+        var last = clock.now
+        var longest = Duration.zero
+        while progress.finished < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+            longest = max(longest, clock.now - last)
+            last = clock.now
+        }
+        let elapsed = clock.now - begun
+        try await first.value
+        try await second.value
+        try HistoryCheck.expect(elapsed > .milliseconds(300),
+                                "A 900-second take must take over 300 ms to save for this check to mean anything; it took \(elapsed)")
+        try HistoryCheck.expect(longest < .milliseconds(250),
+                                "Saving must not block the main actor: it stalled \(longest) during a \(elapsed) save")
+        let entries = store.sessions()
+        try HistoryCheck.expect(entries.count == 1 && entries.first?.manifest?.target == "Second",
+                                "Two saves of the same session must end as one entry holding the later finish: \(entries.map(\.id))")
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: store.root.path).filter { $0.hasPrefix(".") }
+        try HistoryCheck.expect(leftovers.isEmpty, "Queued saves must leave no staging folder: \(leftovers)")
+    }
+
+    private static func checkStoreFailures() async throws {
         let root = try HistoryCheck.root()
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.appendingPathComponent("Sessions").path)
@@ -236,7 +277,7 @@ extension AnnotateApp {
                                   copiedText: "x", instructions: "x", spokenNotes: "", screenshots: session.screenshots, video: missing,
                                   voice: [], voiceProvider: nil, voiceModel: nil)
         do {
-            try store.save(session)
+            try await store.save(session)
             throw VoiceFailure(message: "A save whose video is gone must fail")
         } catch let failure as HistorySaveFailure {
             try HistoryCheck.expect(failure.localizedDescription.hasPrefix("Not saved to History:"), "Save failures must say History failed")
@@ -250,7 +291,7 @@ extension AnnotateApp {
                                   copiedText: "x", instructions: "x", spokenNotes: "", screenshots: session.screenshots, video: video,
                                   voice: [], voiceProvider: nil, voiceModel: nil)
         do {
-            try store.save(session)
+            try await store.save(session)
             throw VoiceFailure(message: "A save into a read-only folder must fail")
         } catch let failure as HistorySaveFailure {
             try HistoryCheck.expect(failure.localizedDescription == "Not saved to History: Annotate can’t write to \(store.root.path).",
@@ -263,7 +304,7 @@ extension AnnotateApp {
                                   copiedText: "x", instructions: "x", spokenNotes: "", screenshots: session.screenshots, video: video,
                                   voice: [unencodable], voiceProvider: nil, voiceModel: nil)
         do {
-            try store.save(session)
+            try await store.save(session)
             throw VoiceFailure(message: "A save whose voice can't be encoded must fail")
         } catch is HistorySaveFailure {}
         try HistoryCheck.expect(FileManager.default.fileExists(atPath: video.path),
@@ -278,11 +319,11 @@ extension AnnotateApp {
         try HistoryCheck.expect(posix.reason == "the disk is full.", "ENOSPC must read as a full disk")
     }
 
-    private static func checkUnreadable() throws {
+    private static func checkUnreadable() async throws {
         let root = try HistoryCheck.root()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = HistoryCheck.store(root)
-        try store.save(try HistoryCheck.session(started: .now))
+        try await store.save(try HistoryCheck.session(started: .now))
         let files = FileManager.default
         for (name, body) in [("damaged", Data("{ nope".utf8)), ("newer", Data(#"{"version": 99}"#.utf8))] {
             let folder = store.root.appendingPathComponent(name, isDirectory: true)
@@ -305,7 +346,7 @@ extension AnnotateApp {
         try HistoryCheck.expect(store.session("newer") == nil, "Delete must remove an unreadable session")
     }
 
-    private static func checkRetention() throws {
+    private static func checkRetention() async throws {
         let root = try HistoryCheck.root()
         defer { try? FileManager.default.removeItem(at: root) }
         let rig = try VoiceRig()
@@ -316,10 +357,10 @@ extension AnnotateApp {
         guard let keeper = app.history else { throw VoiceFailure(message: "History did not start with a session store") }
         defer { keeper.stop() }
         let day: TimeInterval = 24 * 60 * 60
-        try store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * day), target: "Forty"))
-        try store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -10 * day), target: "Ten"))
-        try store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -35 * day), target: "Open"))
-        try store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -60), target: "Fresh"))
+        try await store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * day), target: "Forty"))
+        try await store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -10 * day), target: "Ten"))
+        try await store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -35 * day), target: "Open"))
+        try await store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -60), target: "Fresh"))
         let old = store.root.appendingPathComponent("old unreadable", isDirectory: true)
         try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -50 * day)], ofItemAtPath: old.path)
@@ -350,7 +391,7 @@ extension AnnotateApp {
         let app = HistoryCheck.app(rig, root: root)
         guard let keeper = app.history else { throw VoiceFailure(message: "History is missing") }
         defer { keeper.stop() }
-        try keeper.store.save(try HistoryCheck.voiced(started: Date(timeIntervalSinceNow: -300)))
+        try await keeper.store.save(try HistoryCheck.voiced(started: Date(timeIntervalSinceNow: -300)))
         guard let session = keeper.store.sessions().first, let before = session.manifest else { throw VoiceFailure(message: "No session") }
         rig.keys.key = "sk-rotated-at-request"
         rig.script.hold()

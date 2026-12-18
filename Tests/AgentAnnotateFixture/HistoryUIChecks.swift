@@ -30,17 +30,17 @@ enum HistoryUI {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let morning = min(today.addingTimeInterval(9 * 3600), Date(timeIntervalSinceNow: -7200))
-        try store.save(try HistoryCheck.voiced(started: max(morning, today.addingTimeInterval(60)).addingTimeInterval(3600),
+        try await store.save(try HistoryCheck.voiced(started: max(morning, today.addingTimeInterval(60)).addingTimeInterval(3600),
                                                target: "Today"))
-        try store.save(try HistoryCheck.session(started: max(morning.addingTimeInterval(-3600), today.addingTimeInterval(30)), minutes: 1,
+        try await store.save(try HistoryCheck.session(started: max(morning.addingTimeInterval(-3600), today.addingTimeInterval(30)), minutes: 1,
                                                 target: "Region of Terminal", shots: 1,
                                                 instructions: "The prompt wraps too early here. Keep it on one line."))
         let clip = store.root.deletingLastPathComponent().appendingPathComponent("clip-\(UUID().uuidString).mov")
         try await HistoryCheck.movie(at: clip)
-        try store.save(try HistoryCheck.session(started: today.addingTimeInterval(-day + 17 * 3600), target: "Built-in Display",
+        try await store.save(try HistoryCheck.session(started: today.addingTimeInterval(-day + 17 * 3600), target: "Built-in Display",
                                                 voice: [HistoryCheck.take(seconds: 3, transcript: "Watch the header", screenshot: 0, first: nil)],
                                                 video: clip, notes: "Spoken notes:\nWatch the header while I scroll."))
-        try store.save(try HistoryCheck.session(started: today.addingTimeInterval(-4 * day + 16 * 3600), target: "Today", shots: 3,
+        try await store.save(try HistoryCheck.session(started: today.addingTimeInterval(-4 * day + 16 * 3600), target: "Today", shots: 3,
                                                 voice: [HistoryCheck.take(seconds: 5, transcript: "Three steps", screenshot: 0, first: nil)],
                                                 notes: "Spoken notes:\nThree steps in the list.\n[1] Tick this one.\n[2] See how the next row jumps up."))
         try await VoiceCheck.waitUntil("the seeded video is measured") {
@@ -102,7 +102,7 @@ extension AnnotateApp {
         try HistoryCheck.expect(page.detail == nil && keeper.pinned.isEmpty, "Esc must return to the list and release the session")
         try SettingsCheck.press("Kept 30 days", in: try HistoryUI.view(app))
         try HistoryCheck.expect(app.settings?.section == .general, "Kept 30 days must lead to General")
-        try keeper.store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * 24 * 3600), target: "Expired"))
+        try await keeper.store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * 24 * 3600), target: "Expired"))
         keeper.purge()
         page = try HistoryUI.page(app)
         try HistoryCheck.expect(SettingsCheck.shows("Deleted 1 session older than 30 days.", in: try HistoryUI.view(app)),
@@ -194,7 +194,7 @@ extension AnnotateApp {
         app.settings?.window.close()
     }
 
-    static func checkViewer() throws {
+    static func checkViewer() async throws {
         let root = try HistoryCheck.root()
         defer { try? FileManager.default.removeItem(at: root) }
         let rig = try VoiceRig()
@@ -214,7 +214,7 @@ extension AnnotateApp {
         try HistoryCheck.expect(viewer.index == 0 && viewer.back.isEnabled == false, "← must step back and stop at the first image")
         _ = viewer.key(try VoiceCheck.key(UInt16(kVK_Escape), "\u{1b}"))
         try HistoryCheck.expect(viewer.isOpen == false, "Esc must close the viewer")
-        try keeper.store.save(try HistoryCheck.voiced(started: Date(timeIntervalSinceNow: -100)))
+        try await keeper.store.save(try HistoryCheck.voiced(started: Date(timeIntervalSinceNow: -100)))
         guard let session = keeper.store.sessions().first else { throw VoiceFailure(message: "No stored session") }
         app.openStoredViewer(session, at: 1)
         try HistoryCheck.expect(viewer.words.stringValue == "here" && keeper.pinned == [session.id],
@@ -270,7 +270,7 @@ extension AnnotateApp {
         try SettingsCheck.press("Delete session", in: try HistoryUI.view(app))
         try SettingsCheck.render(app, .history, to: directory, name: "history-deleted")
         keeper.commitDeletion(voiced.id)
-        try keeper.store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * 24 * 3600), target: "Expired"))
+        try await keeper.store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * 24 * 3600), target: "Expired"))
         try FileManager.default.createDirectory(at: keeper.store.root.appendingPathComponent("broken", isDirectory: true),
                                                 withIntermediateDirectories: true)
         app.settings?.show(.general)

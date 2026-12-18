@@ -25,7 +25,7 @@ struct FinishedSession {
 
 @MainActor
 protocol SessionArchive: AnyObject {
-    func save(_ session: FinishedSession) throws
+    func save(_ session: FinishedSession) async throws
 }
 
 struct SessionArchiveUnavailable: LocalizedError {
@@ -34,7 +34,7 @@ struct SessionArchiveUnavailable: LocalizedError {
 
 @MainActor
 final class UnavailableSessionArchive: SessionArchive {
-    func save(_ session: FinishedSession) throws {
+    func save(_ session: FinishedSession) async throws {
         throw SessionArchiveUnavailable()
     }
 }

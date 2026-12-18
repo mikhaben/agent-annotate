@@ -518,7 +518,7 @@ extension AnnotateApp {
 final class RecordedArchive: SessionArchive {
     var saved: [FinishedSession] = []
 
-    func save(_ session: FinishedSession) throws {
+    func save(_ session: FinishedSession) async throws {
         saved.append(session)
     }
 }
