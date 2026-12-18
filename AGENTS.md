@@ -16,7 +16,7 @@ Annotate is a standalone Mac app for marking up the screen and handing the resul
 
 - Keep every host's name out of this repository, including docs, tests and fixtures. The connector that pairs this app with a host lives in its own repository.
 - Never turn a failure, refusal, cutoff or missing result into a silent empty success, and never close or clear a session that still holds unsaved video, untranscribed audio or a failed take. Show it instead: a dock notice, review with Retry, or Save video and Discard.
-- Fixtures and checks never open an audio device, read or write the Keychain, make a network request, write the general pasteboard, capture the screen, register a global hot key, request a permission, launch the app bundle, or write Application Support or the Trash. History uses a `SessionStore` rooted under `build/`. Go through the seams in [AnnotateApp.init](Sources/AgentAnnotateKit/App.swift#L77) and [AppEnvironment](Sources/AgentAnnotateKit/Environment.swift#L6) and use synthetic frames.
+- Fixtures and checks never open an audio device, read or write the Keychain, make a network request, write the general pasteboard, capture the screen, register a global hot key, request a permission, launch the app bundle, or write Application Support or the Trash. History uses a `SessionStore` rooted under `build/`. Go through the seams in [AnnotateApp.init](Sources/AgentAnnotateKit/App.swift#L84) and [AppEnvironment](Sources/AgentAnnotateKit/Environment.swift#L7) and use synthetic frames.
 - `make` and `make bundle` sign with the owner's Apple Development identity, or ad hoc on a machine without one. Agents run `make check` or `make fixture`, which never sign.
 
 ## Checks

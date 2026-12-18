@@ -11,7 +11,7 @@
 
 ## How a user gets there
 
-- Menu bar item `Settings…` or ⌘, while the menu is open.
+- Menu bar item `Settings…`, `History…` for the History section, or ⌘, while the menu is open. Opening Settings pauses a recording.
 - General's `Open Providers` and the toolbar's `Open Providers` after a refused key open Providers.
 - Sidebar items by accessibility label: `History`, `General`, `Providers`, `Transformations`, `Shortcuts`, `Links`.
 - Provider rows: `Add key`, the key field, `Save`, `Replace`, `Remove <Provider>`.
@@ -19,7 +19,7 @@
 ## Where it lives
 
 - [SettingsWindow](../../Sources/AgentAnnotateKit/SettingsWindow.swift#L74): the window, sidebar, remembered section and dialog host.
-- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L8) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L200): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L142) opens it on the display whose menu bar was clicked.
+- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L10) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L203): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L145) opens it on the display whose menu bar was clicked.
 - [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29), [PermissionRow](../../Sources/AgentAnnotateKit/SettingsPages.swift#L10) and [LinksPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L156).
 - [Provider](../../Sources/AgentAnnotateKit/Providers.swift#L14): the provider list, key accounts, masking, voice and text models, transcriber routes and verification.
 - [ProviderKeys](../../Sources/AgentAnnotateKit/ProviderKeys.swift#L4) and [ProvidersPage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L155): key states, verification, refusals, Remove, and the Providers section.

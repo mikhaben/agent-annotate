@@ -4,12 +4,12 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Sub-features
 
-- `pick` chooses Screen, Window or Region, Screenshots or Video, and Voice in the picker, preselects the last used target, dims outside it, and starts recording.
-- `draw` arms a tool that stays armed after each gesture and screenshots the target. `Use the app`, or holding Space, passes clicks through to the app underneath.
+- `pick` chooses Screen, Window or Region, Screenshots or Video, and Voice in the picker, preselects the last used target, dims outside it, and starts recording. Return pressed while the window list loads starts once the remembered window is found. The first Start without Screen Recording permission closes the picker and leaves only the macOS prompt.
+- `draw` arms a tool that stays armed after each gesture and screenshots the target. `Use the app`, or holding Space, passes clicks through to the app underneath until Space is released, even over another app.
 - `history` covers undo, redo and the eraser across screenshots. The eraser removes the marks a drag crosses; `Clear marks on this screen` clears the rest with an Undo notice.
-- `pause` stops taking gestures, video and audio until Resume recording; the menu bar item says Paused.
+- `pause` stops taking gestures, video and audio until Resume recording; the menu bar item says Paused. Opening Settings or History pauses too.
 - `cancel` closes a session with no work at once and asks `Discard …?` with Keep and Discard when it holds screenshots, video, a voice take or instructions.
-- `outcomes` covers a closed target window (pause, keep the screenshots, offer `Capture the screen` or `Finish`), an unplugged display (move to another display, pause and say so) and quitting while recording (finish and copy, quit and keep in History, or cancel).
+- `outcomes` covers a closed target window (pause, keep the screenshots, offer `Capture the screen` or `Finish`), an unplugged display (move to another display, pause and say so) and quitting while recording. Quit pauses, hides the overlay and asks: finish and copy, quit and keep in History with the live take's audio and the text so far, or cancel, which resumes. When a finish is declined the app stays open and says why.
 
 ## How a user gets there
 
@@ -20,14 +20,14 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Where it lives
 
-- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L228): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L171) routes keys through the current [Shortcuts](shortcuts.md).
+- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L241): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L178) routes keys through the current [Shortcuts](shortcuts.md).
 - [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L38) and [SelectionView](../../Sources/AgentAnnotateKit/Picker.swift#L96): picker controls and the window and region selection overlay with its dimming.
 - [RecordingDock](../../Sources/AgentAnnotateKit/RecordingDock.swift#L110): the recording toolbar, the captures stack and the microphone level.
 - [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L119) and [DimPanel](../../Sources/AgentAnnotateKit/Overlay.swift#L184): the drawing surface and the dim outside the target.
 - [CaptureSession](../../Sources/AgentAnnotateKit/Session.swift#L4): gestures, the armed tool, scenes (one screenshot per scene), pause and the export order.
-- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L112), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L367) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L409): the notice above the toolbar, a closed window and a display change.
-- [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L514): quitting while recording or while History saves.
-- [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L105): ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
+- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L116), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L411) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L453): the notice above the toolbar, a closed window and a display change.
+- [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L537): quitting while recording or while History saves.
+- [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L114): ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
 - [History](../../src/lib.rs#L130) in the Rust core: marks per scene with undo, redo and trail erase, reached from Swift through [Marks](../../Sources/AgentAnnotateKit/Marks.swift#L45).
 
 ## How to prove it
@@ -37,7 +37,7 @@ Preconditions: `make check` builds; the fixture uses synthetic frames, never the
 - **Geometry and gestures.** `./build/AgentAnnotateFixture --check` maps a Retina region, draws on two scenes with a tool that stays armed, passes clicks through with Use the app, erases a trail, clears the screen, undoes, redoes and pauses through the real session, overlay and dock. It also drags a region across the edge between two synthetic displays, a click without a drag and a one-point region. It prints `Swift geometry, gesture, history, review, pause and cancellation checks passed`.
 - **Last gesture.** `--last-gesture` presses Return during a drag and expects both marks in the copy.
 - **Regressions.** `--review-regressions` covers a display change clearing a Region selection, Esc asking before discarding work, an earlier scene staying off the live overlay, Cancel with video and the eraser trail.
-- **Outcomes.** `--journey` covers the window closing, the display being unplugged, quit while recording and while History saves, Space passing clicks through, Laser only in video, the menu bar label, the microphone level and the picker keys and last target.
+- **Outcomes.** `--journey` covers the window closing, the display being unplugged, quit while recording, from review, with a live take and while a result lands, the pause and hidden overlay behind the quit question, Settings pausing, the first permission request, Return before the window list, a rebuilt dim after a display change, Space passing clicks through, Laser only in video, the menu bar label, the microphone level and the picker keys and last target.
 - **Rust history.** `cargo test --locked` covers scene-preserving trail erase, rectangle hit testing and the eraser reaching both ends of a pin 100 badge.
 - **Live.** Owner only: grant Screen Recording, open the picker with its shortcut on each mode and draw with each tool. See [the testing guide](../../test/TESTING.md#owner-only-checks).
 

@@ -10,23 +10,23 @@ A user turns Voice on in the picker and talks while marking. Each recording stre
 - `transcribe` sends each take's audio with the key saved at that moment. Transcribe again, or Retry in review, resends a failed take.
 - `notes` formats the words into Capture v1 text, grouped by screenshot.
 - `failures` covers a denied microphone, a missing key, a failed input and a failed transcription. A failed take stops Finish above the toolbar with the reason, `The audio is kept.`, `Transcribe again` or `Open Providers`, and `Copy without voice`; the microphone stays closed until the user acts. Provider replies are named: a refused key (401 or 403, which also marks the key `Refused · 401` in Providers and makes the picker name it), out of credit (402, or a 429 that will not clear), a rate limit with its wait, a timeout and a lost network.
-- `history` hands each take's audio, transcript, timing and screenshot to History when the session finishes, and the audio becomes the soundtrack of a video recording.
+- `history` hands each take's audio, transcript, timing and screenshot to History when the session finishes, and the audio becomes the soundtrack of a video recording. Quit and keep hands over the live take's audio without waiting for its transcript.
 
 ## How a user gets there
 
 - Picker button `Voice` before `Start`; it remembers the choice. Without a saved key the picker shows no Voice control.
 - `Settings… ⌘,` → General: `Provider` and `Model` dropdowns, or "Voice needs a provider key." with `Open Providers`, and the Microphone permission row.
 - Recording toolbar `Pause` and `Resume recording`, the microphone level, and the notice above the toolbar.
-- Review shows `Spoken notes` and `Voice status`, with `Retry` only for a failed take that still holds audio.
+- Review shows `Spoken notes` as lines with their screenshot numbers and `Voice status`, with `Retry` only for a failed take that still holds audio.
 
 ## Where it lives
 
 - [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L75): the one serial driver that starts, gates, stops and collects takes and runs transcription.
 - [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L14): turns an engine failure into the message and action the toolbar shows.
 - [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
-- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L60) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
+- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L63) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
-- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L142): the failed-take notice and its actions.
+- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L146): the failed-take notice and its actions.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L51) and [plan](../../src/notes.rs#L33): the text format and the Rust rule that assigns timed words to screenshots.
 
 ## How to prove it
@@ -37,7 +37,7 @@ Preconditions: `make check` builds against the Viky Engine checkout. The voice r
 - **Failures.** The same mode covers capture failure, a failed take with Transcribe again and Copy without voice, the silent take split, voice-only Finish, Cancel with a failed take including while a finish waits, blank results, and short or quiet takes.
 - **Provider replies.** `--journey` classifies 401, 402, 429 with and without a wait, a timeout and a lost network; finishes into out of credit and a rate limit; and follows a refused key to `Refused · 401`, Replace and the picker notice. It also checks the microphone level reaches the toolbar.
 - **Keys.** `--voice` covers a key change mid-request, a removed key failing the take while another provider has a key, Retry after adding a key, Remove beating an in-flight verification, and the shipping transcriber uploading WAV through an injected transport.
-- **Soundtrack.** `--review-regressions` saves a movie with a voice soundtrack and expects an audio track.
+- **Soundtrack.** `--journey` checks that takes line up with the clips; see [video](video.md).
 - **Word placement.** `cargo test --locked` covers the screenshot rule, removed screenshots and the 500 ms timing trust limit.
 - **Provider and model.** `--settings` covers General offering only providers with a saved key, the catalog models, the OpenAI `gpt-transcribe` default, the first saved key setting the choice, a removed key leaving the choice in place, and the needs-key row.
 - **Live.** Owner only: the real microphone and its permission prompt, a real key and request for each provider, and the Keychain. See [the testing guide](../../test/TESTING.md#owner-only-checks).
