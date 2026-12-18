@@ -1,0 +1,5 @@
+module AnnotateCore [system] {
+    header "AnnotateCore.h"
+    link "agent_annotate_core"
+    export *
+}

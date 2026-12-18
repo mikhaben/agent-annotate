@@ -1,0 +1,12 @@
+/build/
+/target/
+/.build/
+/.swiftpm/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.DS_Store
+.vscode/
+.idea/
+.zed/
+.claude/settings.local.json

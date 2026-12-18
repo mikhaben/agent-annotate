@@ -1,0 +1,265 @@
+import AppKit
+import Carbon
+
+struct KeyCombo: Codable, Hashable {
+    var code: UInt16
+    var key: String
+    var command = false
+    var shift = false
+    var option = false
+    var control = false
+
+    static let names: [UInt16: String] = [
+        36: "Return", 53: "Esc", 49: "Space", 48: "Tab", 51: "Delete", 117: "Del",
+        123: "←", 124: "→", 125: "↓", 126: "↑", 115: "Home", 119: "End", 116: "Page Up", 121: "Page Down",
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9",
+        109: "F10", 103: "F11", 111: "F12", 105: "F13", 107: "F14", 113: "F15", 106: "F16", 64: "F17",
+        79: "F18", 80: "F19", 90: "F20",
+    ]
+
+    static let ansi: [UInt16: String] = [
+        0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X", 8: "C", 9: "V", 11: "B", 12: "Q", 13: "W",
+        14: "E", 15: "R", 16: "Y", 17: "T", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 24: "=", 25: "9",
+        26: "7", 27: "-", 28: "8", 29: "0", 30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P", 37: "L", 38: "J",
+        39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/", 45: "N", 46: "M", 47: ".", 50: "`",
+    ]
+
+    static func code(_ event: NSEvent) -> UInt16 {
+        event.keyCode == UInt16(kVK_ANSI_KeypadEnter) ? UInt16(kVK_Return) : event.keyCode
+    }
+
+    init(code: UInt16, key: String, command: Bool = false, shift: Bool = false, option: Bool = false,
+         control: Bool = false) {
+        self.code = code
+        self.key = key
+        self.command = command
+        self.shift = shift
+        self.option = option
+        self.control = control
+    }
+
+    init?(event: NSEvent) {
+        let code = Self.code(event)
+        let key: String
+        if let name = Self.names[code] {
+            key = name
+        } else {
+            let typed = event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers ?? ""
+            if typed.count == 1, let scalar = typed.unicodeScalars.first, scalar.isASCII,
+               !CharacterSet.controlCharacters.contains(scalar) {
+                key = typed.uppercased()
+            } else if let name = Self.ansi[code] {
+                key = name
+            } else {
+                return nil
+            }
+        }
+        let flags = event.modifierFlags
+        self.init(code: code, key: key, command: flags.contains(.command), shift: flags.contains(.shift),
+                  option: flags.contains(.option), control: flags.contains(.control))
+    }
+
+    static func held(_ flags: NSEvent.ModifierFlags) -> [String] {
+        (flags.contains(.control) ? ["⌃"] : []) + (flags.contains(.option) ? ["⌥"] : [])
+            + (flags.contains(.shift) ? ["⇧"] : []) + (flags.contains(.command) ? ["⌘"] : [])
+    }
+
+    var tiles: [String] {
+        (control ? ["⌃"] : []) + (option ? ["⌥"] : []) + (shift ? ["⇧"] : []) + (command ? ["⌘"] : []) + [key]
+    }
+
+    var label: String { tiles.joined() }
+
+    var isFunctionKey: Bool { key.hasPrefix("F") && Int(key.dropFirst()) != nil }
+
+    var worksEverywhere: Bool { command || control || option || isFunctionKey }
+
+    var isBare: Bool { !command && !shift && !option && !control }
+
+    func matches(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags
+        guard flags.contains(.command) == command, flags.contains(.shift) == shift,
+              flags.contains(.option) == option, flags.contains(.control) == control else { return false }
+        if key.count == 1, key.first?.isLetter == true, let typed = event.charactersIgnoringModifiers?.uppercased(),
+           typed.count == 1, typed.first?.isASCII == true, typed.first?.isLetter == true {
+            return typed == key
+        }
+        return Self.code(event) == code
+    }
+
+    var carbonModifiers: UInt32 {
+        UInt32((command ? cmdKey : 0) | (shift ? shiftKey : 0) | (option ? optionKey : 0) | (control ? controlKey : 0))
+    }
+
+    var menuKey: String {
+        let special: [String: Int] = [
+            "Return": 0x0D, "Esc": 0x1B, "Space": 0x20, "Tab": 0x09, "Delete": 0x08, "Del": NSDeleteFunctionKey,
+            "←": NSLeftArrowFunctionKey, "→": NSRightArrowFunctionKey, "↓": NSDownArrowFunctionKey,
+            "↑": NSUpArrowFunctionKey, "Home": NSHomeFunctionKey, "End": NSEndFunctionKey,
+            "Page Up": NSPageUpFunctionKey, "Page Down": NSPageDownFunctionKey,
+        ]
+        var value = special[key]
+        if isFunctionKey, let number = Int(key.dropFirst()) { value = NSF1FunctionKey + number - 1 }
+        guard let value, let scalar = UnicodeScalar(value) else { return key.lowercased() }
+        return String(Character(scalar))
+    }
+
+    var menuModifiers: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if command { flags.insert(.command) }
+        if shift { flags.insert(.shift) }
+        if option { flags.insert(.option) }
+        if control { flags.insert(.control) }
+        return flags
+    }
+}
+
+enum Command: String, CaseIterable, Codable {
+    case open, pen, arrow, rectangle, pin, eraser, undo, redo, copy, disarm
+
+    static let toolbar: [Command] = [.pen, .arrow, .rectangle, .pin, .eraser, .undo, .redo, .copy, .disarm]
+
+    var name: String {
+        switch self {
+        case .open: "Open the picker"
+        case .pen: "Pen"
+        case .arrow: "Arrow"
+        case .rectangle: "Rectangle"
+        case .pin: "Pin"
+        case .eraser: "Eraser"
+        case .undo: "Undo"
+        case .redo: "Redo"
+        case .copy: "Copy capture"
+        case .disarm: "Disarm tool or open review"
+        }
+    }
+
+    var glyph: Glyph {
+        switch self {
+        case .open, .pen: .pencil
+        case .arrow: .arrow
+        case .rectangle: .rectangle
+        case .pin: .pin
+        case .eraser: .eraser
+        case .undo: .undo
+        case .redo: .redo
+        case .copy: .check
+        case .disarm: .alert
+        }
+    }
+
+    var tool: InkTool? {
+        switch self {
+        case .pen: .pen
+        case .arrow: .arrow
+        case .rectangle: .rectangle
+        case .pin: .pin
+        case .eraser: .eraser
+        default: nil
+        }
+    }
+
+    var everywhere: Bool { self == .open }
+
+    var standard: KeyCombo {
+        switch self {
+        case .open: KeyCombo(code: UInt16(kVK_ANSI_A), key: "A", command: true, shift: true)
+        case .pen: KeyCombo(code: UInt16(kVK_ANSI_P), key: "P")
+        case .arrow: KeyCombo(code: UInt16(kVK_ANSI_A), key: "A")
+        case .rectangle: KeyCombo(code: UInt16(kVK_ANSI_B), key: "B")
+        case .pin: KeyCombo(code: UInt16(kVK_ANSI_N), key: "N")
+        case .eraser: KeyCombo(code: UInt16(kVK_ANSI_E), key: "E")
+        case .undo: KeyCombo(code: UInt16(kVK_ANSI_Z), key: "Z", command: true)
+        case .redo: KeyCombo(code: UInt16(kVK_ANSI_Z), key: "Z", command: true, shift: true)
+        case .copy: KeyCombo(code: UInt16(kVK_Return), key: "Return")
+        case .disarm: KeyCombo(code: UInt16(kVK_Escape), key: "Esc")
+        }
+    }
+}
+
+struct Shortcuts {
+    static let defaultsKey = "shortcuts"
+    static let reserved: Set<String> = ["⌘Q", "⌘H", "⌥⌘H", "⌘M", "⌘,", "⌘X", "⌘C", "⌘V", "⌘A"]
+
+    var custom: [Command: KeyCombo?] = [:]
+
+    init(custom: [Command: KeyCombo?] = [:]) { self.custom = custom }
+
+    init(defaults: UserDefaults) {
+        guard let data = defaults.data(forKey: Self.defaultsKey),
+              let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        for (name, value) in stored {
+            guard let command = Command(rawValue: name) else { continue }
+            if value is NSNull {
+                custom[command] = .some(nil)
+            } else if let object = value as? [String: Any], let row = try? JSONSerialization.data(withJSONObject: object),
+                      let combo = try? JSONDecoder().decode(KeyCombo.self, from: row) {
+                custom[command] = combo
+            }
+        }
+    }
+
+    func save(to defaults: UserDefaults) {
+        let stored = Dictionary(uniqueKeysWithValues: custom.map { ($0.key.rawValue, $0.value) })
+        if let data = try? JSONEncoder().encode(stored) { defaults.set(data, forKey: Self.defaultsKey) }
+    }
+
+    func combo(_ command: Command) -> KeyCombo? {
+        if let override = custom[command] { return override }
+        return command.standard
+    }
+
+    func isChanged(_ command: Command) -> Bool { custom[command] != nil }
+
+    var isCustomized: Bool { !custom.isEmpty }
+
+    mutating func set(_ combo: KeyCombo?, for command: Command) {
+        if combo == command.standard { custom[command] = nil } else { custom[command] = .some(combo) }
+    }
+
+    func owner(of combo: KeyCombo, except command: Command) -> Command? {
+        Command.allCases.first { $0 != command && self.combo($0) == combo }
+    }
+
+    func command(for event: NSEvent) -> Command? {
+        Command.toolbar.first { combo($0)?.matches(event) == true }
+    }
+}
+
+@MainActor
+protocol HotKeys: AnyObject {
+    func register(_ combo: KeyCombo, pressed: @escaping () -> Void) -> Bool
+    func unregister()
+}
+
+@MainActor
+final class CarbonHotKeys: HotKeys {
+    private var handler: EventHandlerRef?
+    private var hotKey: EventHotKeyRef?
+    private var pressed: (() -> Void)?
+
+    func register(_ combo: KeyCombo, pressed: @escaping () -> Void) -> Bool {
+        unregister()
+        self.pressed = pressed
+        if handler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
+                guard let data else { return OSStatus(eventNotHandledErr) }
+                MainActor.assumeIsolated { Unmanaged<CarbonHotKeys>.fromOpaque(data).takeUnretainedValue().pressed?() }
+                return noErr
+            }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+            guard status == noErr else { return false }
+        }
+        let identity = EventHotKeyID(signature: 0x414E4E54, id: 1)
+        var reference: EventHotKeyRef?
+        guard RegisterEventHotKey(UInt32(combo.code), combo.carbonModifiers, identity, GetApplicationEventTarget(), 0,
+                                  &reference) == noErr, let reference else { return false }
+        hotKey = reference
+        return true
+    }
+
+    func unregister() {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = nil
+    }
+}
