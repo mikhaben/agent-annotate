@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 
 @MainActor
@@ -12,6 +13,10 @@ struct AppEnvironment {
     var screenAccess: () -> Bool
     var microphoneDenied: () -> Bool
     var openURL: (URL) -> Void
+    var accessibilityTrusted: () -> Bool
+    var frontmostApp: () -> PasteTarget?
+    var pasteBack: (PasteTarget) async -> PasteOutcome
+    var askQuit: (String, String) -> QuitChoice
     var hotKeys: any HotKeys
     var archive: any SessionArchive
 
@@ -36,6 +41,10 @@ struct AppEnvironment {
             screenAccess: { CGPreflightScreenCaptureAccess() },
             microphoneDenied: { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) },
             openURL: { NSWorkspace.shared.open($0) },
+            accessibilityTrusted: { AXIsProcessTrusted() },
+            frontmostApp: { LivePaste.frontmost() },
+            pasteBack: { await LivePaste.paste(into: $0) },
+            askQuit: { LivePaste.askQuit($0, $1) },
             hotKeys: CarbonHotKeys(),
             archive: UnavailableSessionArchive())
     }

@@ -17,7 +17,7 @@ extension AnnotateApp {
         _ = app.key(try VoiceCheck.enter())
         copying.microphone.speak(loud)
         copying.releaseShots()
-        try await VoiceCheck.waitUntil("the copy finishes") { app.session == nil && app.pendingCopy == nil }
+        try await VoiceCheck.waitUntil("the copy finishes") { app.landing != nil && app.landingJob == nil && app.pendingCopy == nil }
         let copied = copying.script.received
         try VoiceCheck.expect(copied.count == 1 && Array(copied[0].prefix(first.count)) == first
                               && copied.joined().allSatisfy { abs($0) < 0.6 },
@@ -32,7 +32,7 @@ extension AnnotateApp {
         _ = reviewer.attachVoiceFixture(reviewed)
         try await VoiceCheck.waitUntil("the microphone opens") { reviewing.microphone.isOpen }
         try await drawHeld(reviewed, rig: reviewing)
-        _ = reviewer.key(try VoiceCheck.escape())
+        reviewer.showReview()
         reviewing.microphone.speak(loud)
         reviewing.releaseShots()
         try await VoiceCheck.waitUntil("review opens and the take settles") {
@@ -69,7 +69,7 @@ extension AnnotateApp {
 
     private static func drawHeld(_ session: CaptureSession, rig: VoiceRig) async throws {
         rig.holdingShots = true
-        session.arm(.pen, at: session.frame)
+        session.select(.pen, at: session.frame)
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 15, y: 15))
         try VoiceCheck.expect(session.savingMark, "The screenshot must still be pending")
@@ -195,9 +195,8 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("a quiet take ends at the limit and is sent") {
             rig.microphone.opened == 6 && rig.script.received.count == 3
         }
-        try VoiceCheck.expect(dock.noticeText == "Voice take reached the 1-second limit. Recording continues in a new take."
-                              && dock.noticeKind == .info,
-                              "A quiet take at the limit must name the limit, got \(dock.noticeText ?? "nil")")
+        try VoiceCheck.expect(dock.noticeText == nil,
+                              "A take split at the upload limit must continue silently, got \(dock.noticeText ?? "nil")")
         let received = rig.script.received
         try VoiceCheck.expect(Array(received[0].prefix(short.count)) == short && Array(received[1].prefix(quiet.count)) == quiet
                               && Array(received[2].prefix(quiet.count)) == quiet, "Short and quiet takes must send their own audio")

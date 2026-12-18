@@ -15,6 +15,7 @@ final class ProviderKeys {
     private var outcomes: [Provider: State] = [:]
     private(set) var verifications: [Provider: Task<Void, Never>] = [:]
     private(set) var failedRemovals: [Provider: String] = [:]
+    private(set) var rejections: [Provider: Int] = [:]
     var drafts: [Provider: String] = [:]
     var changed: ((Provider) -> Void)?
     var updated: (() -> Void)?
@@ -34,6 +35,7 @@ final class ProviderKeys {
 
     func state(_ provider: Provider) -> State {
         if verifications[provider] != nil { return .verifying }
+        if rejections[provider] != nil, editing.contains(provider) { return outcomes[provider] ?? .editing }
         do {
             if let key = try key(provider) { return .saved(provider.mask(key)) }
         } catch {
@@ -70,6 +72,7 @@ final class ProviderKeys {
                     try environment.keys.save(key, for: provider)
                     drafts[provider] = nil
                     editing.remove(provider)
+                    rejections[provider] = nil
                     changed?(provider)
                 } catch {
                     outcomes[provider] = .refused(Self.hide(key, in: error.localizedDescription))
@@ -92,11 +95,21 @@ final class ProviderKeys {
             try environment.keys.remove(provider)
             outcomes[provider] = nil
             failedRemovals[provider] = nil
+            rejections[provider] = nil
         } catch {
             failedRemovals[provider] = error.localizedDescription
         }
         changed?(provider)
         updated?()
+    }
+
+    func reject(_ provider: Provider, status: Int) {
+        rejections[provider] = status
+        updated?()
+    }
+
+    func rejection(_ provider: Provider) -> String? {
+        rejections[provider].map { "\(provider.name) refused the key: \($0)." }
     }
 
     func cancelEditing() {

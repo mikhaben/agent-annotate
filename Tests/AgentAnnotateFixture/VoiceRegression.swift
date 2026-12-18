@@ -50,7 +50,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(app.key(try VoiceCheck.enter()), "The recording dock must handle Return with voice")
         try VoiceCheck.expect(dock.noticeText == "Transcribing…" && dock.noticeKind == .busy,
                               "Copy must show Transcribing… with a spinner while takes finish")
-        try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.session == nil }
+        try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.landing != nil && app.landingJob == nil }
         let items = rig.pasteboard.pasteboardItems ?? []
         try VoiceCheck.expect(items.map(\.types) == [[VoiceCheck.textType], [.png], [.png]],
                               "Spoken notes must keep one text item followed by the PNG items")
@@ -63,6 +63,20 @@ extension AnnotateApp {
         try VoiceCheck.expect(Array(received[0].prefix(first.count)) == first && Array(received[0].suffix(later.count)) == later
                               && Array(received[1].prefix(second.count)) == second,
                               "Each take must send the audio recorded while not paused")
+        guard let saved = rig.archive.saved.first, rig.archive.saved.count == 1 else {
+            throw VoiceFailure(message: "Finishing with voice must save the session to History once")
+        }
+        try VoiceCheck.expect(saved.voice.count == 2 && saved.voice.map(\.transcript) == ["First note.", " Second note. "]
+                              && Array(saved.voice[0].samples.prefix(first.count)) == first
+                              && Array(saved.voice[1].samples.prefix(second.count)) == second
+                              && saved.voice.allSatisfy { $0.sampleRate == VoiceAudio.sampleRate }
+                              && saved.voice.map(\.timing) == voice?.takes.map(\.timing) && saved.voice[1].timing.firstSample != nil
+                              && saved.voiceProvider == "OpenAI" && saved.voiceModel == app.voiceChoice.model,
+                              "History must receive each take's audio, transcript, timing and provider")
+        try VoiceCheck.expect(saved.notesShots.count == 2 && saved.notesShots.map(\.captured) == session.notesShots.map(\.captured)
+                              && saved.voice.map(\.screenshot) == [nil, 1] && saved.spokenNotes == "Spoken notes:\nFirst note.\nSecond note.",
+                              "History must receive the screenshot timing that places the words, got \(saved.voice.map(\.screenshot))")
+        app.dismissLanding()
         await voice?.closing?.value
         try VoiceCheck.expect(!rig.microphone.isOpen && voice?.takes.isEmpty == true, "Closing must release the microphone and audio")
     }
@@ -79,7 +93,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
         rig.holdingShots = true
         rig.clock = 1_400_000_000
-        session.arm(.pen, at: session.frame)
+        session.select(.pen, at: session.frame)
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 15, y: 15))
         rig.clock = 1_700_000_000
@@ -96,7 +110,7 @@ extension AnnotateApp {
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
         try VoiceCheck.expect(review.spokenText == "Spoken notes:\nHello header\n[2] footer",
                               "A screenshot must take the time its image was requested, got \(review.spokenText ?? "nil")")
-        try VoiceCheck.button("Remove capture", in: review.view).performClick(nil)
+        try VoiceCheck.button("Remove screenshot", in: review.view).performClick(nil)
         try VoiceCheck.expect(review.spokenText == "Spoken notes:\nHello header footer",
                               "With one image left the words must share one line, got \(review.spokenText ?? "nil")")
         app.teardown()
@@ -117,14 +131,15 @@ extension AnnotateApp {
                               "Copy must wait for the pending take")
         try VoiceCheck.expect(dock.noticeText == "Transcribing…", "The dock must say Transcribing… while copy waits")
         _ = app.key(try VoiceCheck.escape())
-        app.handle(.review)
-        try VoiceCheck.expect(app.review == nil && session.phase == .recording && app.pendingCopy != nil,
-                              "Escape or Review must not cancel a waiting copy")
+        app.handle(.viewer)
+        try VoiceCheck.expect(app.review == nil && session.phase == .recording && app.pendingCopy != nil && !app.askingDiscard,
+                              "Escape or the captures stack must not cancel a waiting finish")
         rig.script.release()
-        try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil }
+        try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.landing != nil && app.landingJob == nil }
         try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nHeld note.",
                               "Copy after waiting must include the take, got \(VoiceCheck.copiedText(rig) ?? "nil")")
-        try VoiceCheck.expect(VoiceCheck.shows("Copied", in: app.dock.contentView), "Copy after waiting must show Copied")
+        try VoiceCheck.expect(app.resultNotice?.text == "Copied 1 screenshot and notes",
+                              "Finishing after waiting must show the result, got \(app.resultNotice?.text ?? "nil")")
 
         let held = try VoiceRig(takes: [(speech(0.5, frequency: 0.1), 1_000)], replies: [.text("Held in review.")])
         defer { held.finish() }
@@ -142,7 +157,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(reviewed.phase == .review && reviewing.pendingCopy != nil,
                               "Escape must not cancel a waiting review copy")
         held.script.release()
-        try await VoiceCheck.waitUntil("the review copy finishes") { reviewing.pendingCopy == nil }
+        try await VoiceCheck.waitUntil("the review copy finishes") { reviewing.pendingCopy == nil && reviewing.landing != nil && reviewing.landingJob == nil }
         try VoiceCheck.expect(VoiceCheck.copiedText(held) == "Spoken notes:\nHeld in review.",
                               "Review copy after waiting produced \(VoiceCheck.copiedText(held) ?? "nil")")
         reviewing.teardown()
@@ -159,26 +174,48 @@ extension AnnotateApp {
         try await VoiceCheck.mark(session)
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
         _ = app.key(try VoiceCheck.enter())
-        try await VoiceCheck.waitUntil("a failed take opens review") { app.review != nil && session.phase == .review }
-        guard let review = app.review else { throw VoiceFailure(message: "A failed take must open review") }
-        let status = review.voiceStatusText ?? ""
-        try VoiceCheck.expect(status.hasPrefix("Transcription failed: Incorrect API key provided"),
-                              "Review must show the engine failure, got \(status)")
-        try VoiceCheck.expect(try VoiceCheck.button("Retry", in: review.view).isHidden == false, "Review must offer Retry")
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Check this.", "Copy must still place what was transcribed")
-        let visible = [status, app.voice?.failure ?? "", dock.noticeText ?? "", app.dockNotice ?? ""]
+        try await VoiceCheck.waitUntil("a failed take shows above the toolbar") { app.finishFailed && app.pendingCopy == nil }
+        let status = dock.noticeText ?? ""
+        try VoiceCheck.expect(status.hasPrefix("Transcription failed. Incorrect API key provided") && status.hasSuffix("The audio is kept.")
+                              && dock.noticeActions == ["Transcribe again", "Copy without voice"],
+                              "The toolbar must name the failure and offer Transcribe again, got \(status) \(dock.noticeActions)")
+        try VoiceCheck.expect(app.review == nil && rig.pasteboard.pasteboardItems?.isEmpty != false && rig.archive.saved.isEmpty,
+                              "Nothing half-done may be copied when transcription fails")
+        let visible = [status, app.voice?.failure ?? "", app.dockNotice?.text ?? ""]
         try VoiceCheck.expect(visible.allSatisfy { !$0.contains(fixtureKey) }, "The API key leaked into a failure message")
-        try VoiceCheck.button("Retry", in: review.view).performClick(nil)
-        try await VoiceCheck.waitUntil("Retry finishes") { app.voice?.isPending == false }
+        app.showReview()
+        guard let review = app.review else { throw VoiceFailure(message: "Review must open after a failed take") }
+        let retry = try VoiceCheck.button("Retry", in: review.view)
+        try VoiceCheck.expect((review.voiceStatusText ?? "").hasPrefix("Transcription failed: Incorrect API key provided")
+                              && retry.isHidden == false,
+                              "Review must show the failure with Retry, got \(review.voiceStatusText ?? "nil") pending \(app.voice?.isPending == true) canRetry \(app.voice?.canRetry == true) mic \(rig.microphone.isOpen) received \(rig.script.received.count)")
+        app.resume()
+        try VoiceCheck.button("Transcribe again", in: dock.view).performClick(nil)
+        try await VoiceCheck.waitUntil("Transcribe again lands the result") { app.landing != nil && app.landingJob == nil }
         try VoiceCheck.expect(rig.script.received.count == 2 && rig.script.received[0] == rig.script.received[1],
-                              "Retry must resend the kept audio")
-        try VoiceCheck.expect(review.voiceStatusText == nil && review.spokenText == "Spoken notes:\nRetried note.",
-                              "A successful retry must clear the failure and show the notes")
-        try VoiceCheck.button("Copy", in: review.view).performClick(nil)
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Check this.\n\nSpoken notes:\nRetried note.",
-                              "Review copy after retry produced \(VoiceCheck.copiedText(rig) ?? "nil")")
-        try VoiceCheck.expect(rig.pasteboard.pasteboardItems?.count == 2, "Review copy must keep the PNG item")
+                              "Transcribe again must resend the kept audio")
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Check this.\n\nSpoken notes:\nRetried note."
+                              && rig.pasteboard.pasteboardItems?.count == 2,
+                              "The retried finish produced \(VoiceCheck.copiedText(rig) ?? "nil")")
         app.teardown()
+
+        let dropped = try VoiceRig(takes: [(speech(0.5, frequency: 0.1), 1_000)], replies: [.failure("The network connection was lost.")])
+        defer { dropped.finish() }
+        let without = dropped.app(voice: true)
+        let kept = try dropped.session()
+        kept.text = "Check this."
+        let keptDock = without.attachVoiceFixture(kept)
+        try await VoiceCheck.mark(kept)
+        try await VoiceCheck.waitUntil("the microphone opens") { dropped.microphone.isOpen }
+        _ = without.key(try VoiceCheck.enter())
+        try await VoiceCheck.waitUntil("the failure shows") { without.finishFailed && without.pendingCopy == nil }
+        try VoiceCheck.button("Copy without voice", in: keptDock.view).performClick(nil)
+        try await VoiceCheck.waitUntil("the voiceless result lands") { without.landing != nil && without.landingJob == nil }
+        try VoiceCheck.expect(VoiceCheck.copiedText(dropped) == "Check this." && dropped.pasteboard.pasteboardItems?.count == 2,
+                              "Copy without voice must land the screenshots and typed text")
+        try VoiceCheck.expect(dropped.archive.saved.first?.voice.first.map { !$0.samples.isEmpty && $0.transcript == nil } == true,
+                              "History must keep the untranscribed audio for Transcribe again")
+        without.teardown()
     }
 
     private static func checkVoiceOff() async throws {
@@ -193,6 +230,7 @@ extension AnnotateApp {
         _ = app.key(try VoiceCheck.enter())
         try VoiceCheck.expect(app.voice == nil && rig.inputs == 0 && rig.transcribers == 0 && rig.microphone.opened == 0,
                               "Voice off must use no audio input and no transport")
+        try await VoiceCheck.waitUntil("the result lands") { app.landing != nil && app.landingJob == nil }
         try VoiceCheck.expect(rig.pasteboard.pasteboardItems?.map(\.types) == [[.png]], "Voice off must copy at once")
     }
 
@@ -203,10 +241,8 @@ extension AnnotateApp {
         try VoiceCheck.expect(!DisplayArea.available.isEmpty, "A display is required to exercise the offscreen picker")
         app.openPicker()
         guard let picker = app.picker else { throw VoiceFailure(message: "The picker must open") }
-        try VoiceCheck.button("Voice", in: picker.view).performClick(nil)
-        try VoiceCheck.expect(app.settings?.section == .providers, "Turning Voice on without a key must open Providers")
-        try VoiceCheck.expect(!app.wantsVoice && (try VoiceCheck.button("Voice", in: picker.view)).caption == "Voice off",
-                              "Voice must stay off until a key is saved")
+        try VoiceCheck.expect(picker.voice.isHidden && picker.noticeText == nil,
+                              "Without a voice key the picker has no Voice control and no notice")
         rig.verify = { _, key in .refused("Incorrect API key provided: \(key)") }
         try await SettingsCheck.saveKey("sk-refused-key", for: .openai, in: app)
         let page = try SettingsCheck.providers(app)
@@ -214,20 +250,25 @@ extension AnnotateApp {
         try VoiceCheck.expect(!row.message.isHidden && row.message.label.stringValue.hasPrefix("Incorrect API key provided")
                               && !row.message.label.stringValue.contains("sk-refused-key"),
                               "A refused key must show the refusal without the key")
-        try VoiceCheck.expect(rig.keys.key == nil && !app.wantsVoice, "A refused key must not be stored")
+        try VoiceCheck.expect(rig.keys.key == nil && picker.voice.isHidden, "A refused key must not be stored")
         rig.verify = { _, _ in .valid }
         try await SettingsCheck.saveKey(fixtureKey, for: .openai, in: app)
-        try VoiceCheck.expect(rig.keys.key == fixtureKey && app.wantsVoice && rig.defaults.bool(forKey: AnnotateApp.voiceDefaultsKey),
-                              "A verified key must be stored and turn Voice on")
-        try VoiceCheck.expect((try VoiceCheck.button("Voice", in: picker.view)).caption == "Voice on", "The picker must show Voice on")
+        app.updatePicker()
+        try VoiceCheck.expect(rig.keys.key == fixtureKey && !picker.voice.isHidden && !app.wantsVoice,
+                              "A verified key must be stored and show the Voice control, still off")
+        picker.voice.performClick(nil)
+        try await VoiceCheck.waitUntil("Voice turns on") { app.wantsVoice }
+        try VoiceCheck.expect(picker.voice.selected && rig.defaults.bool(forKey: AnnotateApp.voiceDefaultsKey),
+                              "Voice on must be shown and remembered")
+        app.settings?.window.close()
         app.teardown()
 
         rig.keys.key = nil
         let started = rig.app(voice: true)
         let session = try rig.session()
         let dock = started.attachVoiceFixture(session)
-        try VoiceCheck.expect(dock.noticeText == "Voice is off: no OpenAI key is saved." && started.voice == nil
-                              && rig.inputs == 0, "Starting with Voice on and no key must say so and record nothing")
+        try VoiceCheck.expect(dock.noticeText == nil && started.voice == nil && rig.inputs == 0,
+                              "Starting with Voice on and no key must record nothing and show no toast")
         started.teardown()
     }
 
@@ -250,7 +291,8 @@ extension AnnotateApp {
         try VoiceCheck.expect(rig.inputs == 0, "Resuming must not retry a denied microphone")
         try await VoiceCheck.mark(session)
         _ = app.key(try VoiceCheck.enter())
-        try VoiceCheck.expect(session.phase == .closed && rig.pasteboard.pasteboardItems?.map(\.types) == [[.png]],
+        try await VoiceCheck.waitUntil("the result lands") { app.landing != nil && app.landingJob == nil }
+        try VoiceCheck.expect(rig.pasteboard.pasteboardItems?.map(\.types) == [[.png]],
                               "Copy must proceed at once with voice turned off")
     }
 
@@ -262,7 +304,10 @@ extension AnnotateApp {
         _ = app.attachVoiceFixture(session)
         try await VoiceCheck.waitUntil("recording holds the microphone") { rig.microphone.isOpen }
         let voice = app.voice
+        let dock = app.recording
         app.handle(.cancel)
+        try VoiceCheck.expect(dock?.noticeText == "Discard the voice take?", "Cancel with a live take must ask first")
+        try VoiceCheck.button("Discard", in: dock?.view ?? NSView()).performClick(nil)
         await voice?.closing?.value
         try VoiceCheck.expect(!rig.microphone.isOpen && voice?.takes.isEmpty == true && rig.transcribers == 0,
                               "Discard must cancel the take, drop its audio and send nothing")

@@ -65,7 +65,7 @@ final class SilentVideo {
         stopping = (job, segment.hasFrame)
     }
 
-    func save(to destination: URL) async throws {
+    func save(to destination: URL, soundtrack: [Float]? = nil, sampleRate: Double = 16_000) async throws {
         await stopping?.job.value
         try Task.checkCancellation()
         guard !discarded else { throw CancellationError() }
@@ -88,11 +88,40 @@ final class SilentVideo {
             try track.insertTimeRange(range, of: source, at: end)
             end = CMTimeAdd(end, range.duration)
         }
+        if let soundtrack, !soundtrack.isEmpty {
+            let audio = AVURLAsset(url: try writeSoundtrack(soundtrack, sampleRate: sampleRate))
+            guard let source = try await audio.loadTracks(withMediaType: .audio).first,
+                  let sound = movie.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw CaptureIssue.noVideo }
+            let range = try await source.load(.timeRange)
+            try sound.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(range.duration, end)), of: source, at: .zero)
+        }
         try Task.checkCancellation()
         guard !discarded, let exporter = AVAssetExportSession(asset: movie, presetName: AVAssetExportPresetPassthrough)
         else { throw CaptureIssue.noVideo }
         try await exporter.export(to: destination, as: .mov)
         savedClipCount = max(savedClipCount, clips.count)
+    }
+
+    private func writeSoundtrack(_ samples: [Float], sampleRate: Double) throws -> URL {
+        let url = directory.appending(path: "Soundtrack.caf")
+        try? FileManager.default.removeItem(at: url)
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0]
+        else { throw CaptureIssue.noVideo }
+        samples.withUnsafeBufferPointer { source in
+            guard let base = source.baseAddress else { return }
+            channel.update(from: base, count: samples.count)
+        }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+        ])
+        try file.write(from: buffer)
+        file.close()
+        return url
     }
 
     func discard() {

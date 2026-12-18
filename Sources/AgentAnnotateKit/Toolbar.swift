@@ -13,17 +13,23 @@ extension Theme {
 final class ToolbarButton: DockButton {
     var glyph: Glyph { didSet { needsDisplay = true } }
     let go: Bool
+    let heading: String?
     private var over = false
 
-    init(_ label: String, glyph: Glyph, go: Bool = false, action: @escaping () -> Void) {
+    init(_ label: String, glyph: Glyph, go: Bool = false, title: String? = nil, action: @escaping () -> Void) {
         self.glyph = glyph
         self.go = go
+        self.heading = title
         super.init(label, prominent: go, action: action)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: go ? 46 : 37, height: 37) }
+    private var titleAttributes: [NSAttributedString.Key: Any] { [.font: Theme.font(14, .semibold)] }
+
+    private var titleWidth: CGFloat { heading.map { ceil($0.size(withAttributes: titleAttributes).width) + 7 } ?? 0 }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: go ? 64 + titleWidth : 37, height: 37) }
 
     override func mouseEntered(with event: NSEvent) {
         over = true
@@ -42,8 +48,20 @@ final class ToolbarButton: DockButton {
             : selected ? Theme.dockOn : live ? Theme.tileHover : .clear
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
         let ink = go ? Theme.onAccent : selected ? Theme.accent : Theme.ink
-        glyph.draw(in: CGRect(x: (bounds.width - 19) / 2, y: (bounds.height - 19) / 2, width: 19, height: 19),
-                   color: ink.faded(opacity))
+        let x = go ? 11 : (bounds.width - 19) / 2
+        glyph.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink.faded(opacity))
+        guard go else { return }
+        if let heading {
+            var attributes = titleAttributes
+            attributes[.foregroundColor] = ink.faded(opacity)
+            let size = heading.size(withAttributes: attributes)
+            heading.draw(at: CGPoint(x: x + 19 + 7, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+        }
+        let chip = CGRect(x: bounds.width - 30, y: (bounds.height - 20) / 2, width: 20, height: 20)
+        chip.fill(Theme.onAccent.withAlphaComponent(0.12 * opacity), radius: 6)
+        let attributes: [NSAttributedString.Key: Any] = [.font: Theme.font(11, .bold), .foregroundColor: ink.faded(opacity)]
+        let size = "↩".size(withAttributes: attributes)
+        "↩".draw(at: CGPoint(x: chip.midX - size.width / 2, y: chip.midY - size.height / 2), withAttributes: attributes)
     }
 }
 
@@ -129,13 +147,38 @@ final class SpinnerView: NSView {
     }
 }
 
+struct NoticeAction {
+    enum Style { case plain, primary, danger }
+
+    let title: String
+    var style = Style.plain
+    let run: () -> Void
+}
+
+struct Notice {
+    enum Kind { case busy, alert, info, done, paused }
+
+    var text: String
+    var detail: String?
+    var kind = Kind.info
+    var actions: [NoticeAction] = []
+    var close: (() -> Void)?
+
+    var signature: String {
+        ([text, detail ?? "", "\(kind)", close == nil ? "" : "x"] + actions.map { "\($0.title)|\($0.style)" })
+            .joined(separator: "\u{1F}")
+    }
+}
+
 final class NoticePill: NSView {
-    enum Kind { case busy, alert, info, done }
+    typealias Kind = Notice.Kind
 
     let label = NSTextField(wrappingLabelWithString: "")
     private(set) var kind = Kind.info
+    private(set) var shown: Notice?
     private let spinner = SpinnerView(color: Theme.ink)
     private let icon = GlyphView(.alert, side: 16, color: Theme.attentionInk)
+    private let buttons = NSStackView()
 
     init() {
         super.init(frame: .zero)
@@ -144,26 +187,64 @@ final class NoticePill: NSView {
         label.textColor = Theme.ink
         label.preferredMaxLayoutWidth = 460
         label.setAccessibilityIdentifier("Voice status")
-        let row = stack([spinner, icon, label], spacing: 9)
-        pin(Frost(row, radius: Theme.noticeRadius, insets: NSEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)), inside: self)
+        buttons.spacing = 6
+        buttons.isHidden = true
+        let row = stack([spinner, icon, label, buttons], spacing: 9)
+        pin(Frost(row, radius: Theme.noticeRadius, insets: NSEdgeInsets(top: 7, left: 16, bottom: 7, right: 8)), inside: self)
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         isHidden = true
     }
 
     required init?(coder: NSCoder) { nil }
 
-    var text: String? { isHidden ? nil : label.stringValue }
+    var text: String? { isHidden ? nil : shown.map { [$0.text, $0.detail].compactMap { $0 }.joined(separator: " ") } }
+    var actionTitles: [String] { isHidden ? [] : shown?.actions.map(\.title) ?? [] }
 
     func show(_ text: String?, kind: Kind = .info) {
-        self.kind = kind
-        label.stringValue = text ?? ""
-        isHidden = text == nil
-        spinner.isHidden = kind != .busy
-        icon.isHidden = kind == .busy || kind == .info
-        icon.glyph = kind == .done ? .check : .alert
-        icon.color = kind == .done ? Theme.accent : Theme.attentionInk
-        label.textColor = kind == .alert ? Theme.attentionInk : Theme.ink
+        show(text.map { Notice(text: $0, kind: kind) })
+    }
+
+    func show(_ notice: Notice?) {
+        if notice?.signature == shown?.signature, isHidden == (notice == nil) {
+            shown = notice
+            return
+        }
+        shown = notice
+        kind = notice?.kind ?? .info
+        isHidden = notice == nil
+        guard let notice else { return }
+        let main: [NSAttributedString.Key: Any] = [
+            .font: Theme.font(Theme.textSize - 1, .semibold),
+            .foregroundColor: notice.kind == .alert ? Theme.attentionInk : Theme.ink,
+        ]
+        let soft: [NSAttributedString.Key: Any] = [.font: Theme.font(Theme.textSize - 1), .foregroundColor: Theme.inkSoft]
+        let rich = NSMutableAttributedString(string: notice.text, attributes: main)
+        if let detail = notice.detail { rich.append(NSAttributedString(string: " " + detail, attributes: soft)) }
+        label.attributedStringValue = rich
+        spinner.isHidden = notice.kind != .busy
+        icon.isHidden = notice.kind == .busy || notice.kind == .info
+        icon.glyph = switch notice.kind {
+        case .done: .check
+        case .paused: .pause
+        default: .alert
+        }
+        icon.color = notice.kind == .done ? Theme.accent : notice.kind == .paused ? Theme.ink : Theme.attentionInk
+        for view in buttons.arrangedSubviews { view.removeFromSuperview() }
+        for action in notice.actions {
+            let button = DockButton(action.title, caption: action.title, prominent: action.style == .primary,
+                                    action: action.run)
+            button.danger = action.style == .danger
+            button.compact = true
+            buttons.addArrangedSubview(button)
+        }
+        if let close = notice.close {
+            let button = DockButton("Close", symbol: "xmark", action: close)
+            button.compact = true
+            buttons.addArrangedSubview(button)
+        }
+        buttons.isHidden = buttons.arrangedSubviews.isEmpty
         setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
+        setAccessibilityRole(.group)
         setAccessibilityLabel(text)
     }
 }

@@ -1,21 +1,34 @@
 SHELL := /bin/zsh
 ENGINE := ../Viky/viky-engine
-APP := build/Agent Annotate.app
+APP := build/Annotate.app
+ICON := build/AppIcon.icns
 APP_BINARY := build/agent-annotate
 FIXTURE := build/AgentAnnotateFixture
 RUST_LIB := target/release/libagent_annotate_core.a
 SWIFT_BUILD := swift build --explicit-target-dependency-import-check error
 
-.PHONY: all bundle check source-check rust-check swift-check fixture bridge app-binary fixture-binary
+.PHONY: all bundle icon check source-check rust-check swift-check fixture bridge app-binary fixture-binary
 all: bundle
 
-bundle: app-binary Sources/Info.plist
+bundle: app-binary $(ICON) Sources/Info.plist
 	@identity=$$(security find-identity -v -p codesigning | awk '/"Apple Development:/ && !found { print $$2; found = 1 }'); \
 		if test -z "$$identity"; then echo 'No Apple Development signing identity: signing ad hoc, so macOS asks for screen and microphone access again after each rebuild.' >&2; identity=-; fi; \
-		mkdir -p "$(APP)/Contents/MacOS" && \
+		mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" && \
+		cp "$(ICON)" "$(APP)/Contents/Resources/AppIcon.icns" && \
 		cp "$(APP_BINARY)" "$(APP)/Contents/MacOS/agent-annotate" && \
 		cp Sources/Info.plist "$(APP)/Contents/Info.plist" && \
 		codesign --force --sign "$$identity" "$(APP)"
+
+icon: $(ICON)
+
+$(ICON): assets/app-icon.svg
+	rm -rf build/AppIcon.iconset
+	mkdir -p build/AppIcon.iconset
+	for size in 16 32 128 256 512; do \
+		sips -s format png -z $$size $$size assets/app-icon.svg --out build/AppIcon.iconset/icon_$${size}x$${size}.png > /dev/null || exit 1; \
+		sips -s format png -z $$((size * 2)) $$((size * 2)) assets/app-icon.svg --out build/AppIcon.iconset/icon_$${size}x$${size}@2x.png > /dev/null || exit 1; \
+	done
+	iconutil -c icns build/AppIcon.iconset -o $(ICON)
 
 bridge:
 	@test -f "$(ENGINE)/scripts/build-rust-bridge.sh" || { echo "Missing Viky Engine. Expected a checkout at $(abspath $(ENGINE))." >&2; exit 1; }
@@ -61,6 +74,6 @@ fixture: fixture-binary
 	mv "$(OUT)/result.json.tmp" "$(OUT)/result.json"
 	./$(FIXTURE) --export-settings "$(OUT)"
 
-check: source-check bridge rust-check swift-check app-binary
+check: source-check bridge rust-check swift-check app-binary $(ICON)
 	plutil -lint Sources/Info.plist
-	./$(FIXTURE) --check-bundle-info Sources/Info.plist $(APP_BINARY)
+	./$(FIXTURE) --check-bundle-info Sources/Info.plist $(APP_BINARY) $(ICON)

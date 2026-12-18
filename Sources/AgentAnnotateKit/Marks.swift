@@ -4,7 +4,11 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum InkTool: Int, CaseIterable {
-    case pen, arrow, rectangle, pin, eraser
+    case pen, arrow, rectangle, pin, eraser, laser
+
+    static let shapes: [InkTool] = [.pen, .arrow, .rectangle, .pin]
+
+    var leavesMark: Bool { self != .eraser && self != .laser }
 
     var name: String {
         switch self {
@@ -13,6 +17,7 @@ enum InkTool: Int, CaseIterable {
         case .rectangle: "Rectangle"
         case .pin: "Pin"
         case .eraser: "Eraser"
+        case .laser: "Laser"
         }
     }
 
@@ -23,6 +28,7 @@ enum InkTool: Int, CaseIterable {
         case .rectangle: .rectangle
         case .pin: .pin
         case .eraser: .eraser
+        case .laser: .laser
         }
     }
 }
@@ -32,6 +38,7 @@ struct InkMark {
     let tool: InkTool
     let points: [CGPoint]
     let pin: Int
+    var doomed = false
 }
 
 @MainActor
@@ -74,29 +81,41 @@ final class Marks {
         return annotate_add(history, scene, tool.rawValue, data, data.count)
     }
 
-    func erase(scene: UInt64, at point: CGPoint) -> Bool {
-        annotate_erase(history, scene, AnnotatePoint(x: point.x, y: point.y))
+    func trailHits(scene: UInt64, trail: [CGPoint]) -> Set<Int> {
+        let data = trail.map { AnnotatePoint(x: $0.x, y: $0.y) }
+        var indices = [Int](repeating: 0, count: max(count, 1))
+        let found = indices.withUnsafeMutableBufferPointer {
+            annotate_trail_hits(history, scene, data, data.count, $0.baseAddress, $0.count)
+        }
+        return Set(indices.prefix(found))
     }
 
-    func removeScene(_ scene: UInt64) { _ = annotate_remove_scene(history, scene) }
+    func erase(scene: UInt64, trail: [CGPoint]) -> Bool {
+        let data = trail.map { AnnotatePoint(x: $0.x, y: $0.y) }
+        return annotate_erase_trail(history, scene, data, data.count)
+    }
 
-    func clear() { _ = annotate_clear(history) }
+    @discardableResult
+    func removeScene(_ scene: UInt64) -> Bool { annotate_remove_scene(history, scene) }
     func undo() { _ = annotate_undo(history) }
     func redo() { _ = annotate_redo(history) }
     func retains(_ scene: UInt64) -> Bool { annotate_retains_scene(history, scene) }
 }
 
 enum InkDrawing {
+    static let ink = CGColor(red: 1, green: 0.26, blue: 0.28, alpha: 1)
+    static let doomedInk = CGColor(gray: 0.62, alpha: 0.75)
+
     static func draw(_ marks: [InkMark], in context: CGContext, weight: CGFloat = 1) {
-        let color = CGColor(red: 1, green: 0.26, blue: 0.28, alpha: 1)
-        context.setStrokeColor(color)
-        context.setFillColor(color)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.setLineWidth(4 * weight)
 
         for mark in marks {
             guard let start = mark.points.first, let end = mark.points.last else { continue }
+            let color = mark.doomed ? doomedInk : ink
+            context.setStrokeColor(color)
+            context.setFillColor(color)
             switch mark.tool {
             case .pen:
                 if mark.points.allSatisfy({ $0 == start }) {
@@ -126,7 +145,7 @@ enum InkDrawing {
                 context.strokePath()
             case .pin:
                 pin(mark.pin, at: start, in: context, weight: weight)
-            case .eraser:
+            case .eraser, .laser:
                 break
             }
         }

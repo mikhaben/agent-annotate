@@ -1,82 +1,130 @@
 import AppKit
 
-enum PickMode { case screen, window, region }
+enum PickMode: String { case screen, window, region }
+
+final class SegmentButton: DockButton {
+    var glyph: Glyph? { didSet { needsDisplay = true } }
+
+    init(_ label: String, glyph: Glyph?, action: @escaping () -> Void) {
+        self.glyph = glyph
+        super.init(label, caption: label, action: action)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private static let font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+
+    override var intrinsicContentSize: NSSize {
+        let width = ceil(label.size(withAttributes: [.font: Self.font]).width)
+        return NSSize(width: width + (glyph == nil ? 24 : 50), height: 37)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let opacity: CGFloat = isEnabled ? 1 : 0.35
+        if selected { bounds.fill(Theme.dockOn.faded(opacity), radius: Theme.controlRadius) }
+        let ink = (selected ? Theme.accent : Theme.ink).faded(opacity)
+        var x: CGFloat = 12
+        if let glyph {
+            glyph.draw(in: CGRect(x: x, y: (bounds.height - 18) / 2, width: 18, height: 18), color: ink)
+            x += 26
+        }
+        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: ink]
+        let size = label.size(withAttributes: attributes)
+        label.draw(at: CGPoint(x: x, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+    }
+}
 
 @MainActor
 final class PickerDock {
-    let view: DockSurface
-    private let screen: DockButton
-    private let window: DockButton
-    private let region: DockButton
-    private let video: DockButton
-    private let voice: DockButton
-    private let start: DockButton
-    private let notice = NSTextField(labelWithString: "Displays changed. Select a target again.")
+    let view: NSView
+    let screen: SegmentButton
+    let window: SegmentButton
+    let region: SegmentButton
+    let screenshots: SegmentButton
+    let video: SegmentButton
+    let voice: SegmentButton
+    let start: ToolbarButton
+    private let voiceGroup: [NSView]
+    private let notice = NoticePill()
 
-    init(select: @escaping (PickMode) -> Void, toggleVideo: @escaping () -> Void, toggleVoice: @escaping () -> Void,
+    init(select: @escaping (PickMode) -> Void, setVideo: @escaping (Bool) -> Void, toggleVoice: @escaping () -> Void,
          begin: @escaping () -> Void, cancel: @escaping () -> Void) {
-        screen = DockButton("Entire screen", symbol: "display", caption: "Entire screen") { select(.screen) }
-        window = DockButton("Window", symbol: "macwindow", caption: "Window") { select(.window) }
-        region = DockButton("Region", symbol: "viewfinder", caption: "Region") { select(.region) }
-        video = DockButton("Video", symbol: "video", caption: "Video off", action: toggleVideo)
-        voice = DockButton("Voice", symbol: "mic", caption: "Voice off", action: toggleVoice)
-        start = DockButton("Start", caption: "Start", prominent: true, action: begin)
-        let close = DockButton("Cancel", symbol: "xmark", action: cancel)
-        notice.textColor = DockTheme.white
-        notice.font = .systemFont(ofSize: 13)
-        notice.isHidden = true
-        let stack = NSStackView(views: [
-            notice, horizontal([screen, window, region, divider(), video, voice, divider(), start, close]),
-        ])
+        window = SegmentButton("Window", glyph: .appWindow) { select(.window) }
+        region = SegmentButton("Region", glyph: .scan) { select(.region) }
+        screen = SegmentButton("Screen", glyph: .display) { select(.screen) }
+        screenshots = SegmentButton("Screenshots", glyph: .captures) { setVideo(false) }
+        video = SegmentButton("Video", glyph: .video) { setVideo(true) }
+        voice = SegmentButton("Voice", glyph: .micOff, action: toggleVoice)
+        start = ToolbarButton("Start", glyph: .check, go: true, action: begin)
+        start.toolTip = "Start · Return"
+        let close = ToolbarButton("Cancel", glyph: .cross, action: cancel)
+        close.toolTip = "Cancel · Esc"
+        let voiceDivider = toolbarDivider()
+        voiceGroup = [voice, voiceDivider]
+        let row = horizontal([window, region, screen, toolbarDivider(), screenshots, video, toolbarDivider(), voice,
+                              voiceDivider, start, close])
+        let bar = Frost(row, radius: Theme.toolbarRadius, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
+        let stack = NSStackView(views: [notice, bar])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.distribution = .fill
-        stack.spacing = 6
-        view = DockSurface(stack)
+        stack.spacing = 10
+        view = stack
     }
 
-    func update(mode: PickMode, hasTarget: Bool, recordsVideo: Bool, recordsVoice: Bool, busy: Bool,
-                needsSelection: Bool) {
-        screen.selected = mode == .screen
+    var noticeText: String? { notice.text }
+    var noticeActions: [String] { notice.actionTitles }
+
+    func update(mode: PickMode, hasTarget: Bool, recordsVideo: Bool, recordsVoice: Bool, voiceAvailable: Bool,
+                busy: Bool, notice: Notice?) {
         window.selected = mode == .window
         region.selected = mode == .region
+        screen.selected = mode == .screen
+        screenshots.selected = !recordsVideo
         video.selected = recordsVideo
-        video.caption = recordsVideo ? "Video on" : "Video off"
-        video.setAccessibilityLabel(video.caption)
-        video.invalidateIntrinsicContentSize()
+        for view in voiceGroup { view.isHidden = !voiceAvailable }
         voice.selected = recordsVoice
-        voice.caption = recordsVoice ? "Voice on" : "Voice off"
-        voice.setAccessibilityLabel(voice.caption)
-        voice.invalidateIntrinsicContentSize()
+        voice.setAccessibilityValue(recordsVoice ? 1 : 0)
+        voice.glyph = recordsVoice ? .mic : .micOff
         start.isEnabled = !busy && hasTarget
+        self.notice.show(notice)
+        for button in [window, region, screen, screenshots, video, voice] { button.needsDisplay = true }
         start.needsDisplay = true
-        notice.isHidden = !needsSelection
     }
 }
 
 final class SelectionView: NSView {
-    private let mode: PickMode
+    private(set) var mode: PickMode
+    var windows: [WindowChoice] { didSet { needsDisplay = true } }
+    var dims = true { didSet { needsDisplay = true } }
     private let displays: [DisplayArea]
-    private let windows: [WindowChoice]
-    private let report: (CaptureTarget?) -> Void
-    private let confirmWindow: () -> Void
+    private let report: (CaptureTarget?, PickMode, String?) -> Void
     private let globalFrame: CGRect
-    private var highlight: CGRect?
+    private(set) var highlight: CGRect?
+    private(set) var label: String?
+    private var hover: CGRect?
     private var dragStart: (point: CGPoint, display: DisplayArea)?
+    private var dragged = false
 
     init(mode: PickMode, displays: [DisplayArea], windows: [WindowChoice], globalFrame: CGRect,
-         report: @escaping (CaptureTarget?) -> Void, confirmWindow: @escaping () -> Void) {
+         report: @escaping (CaptureTarget?, PickMode, String?) -> Void) {
         self.mode = mode
         self.displays = displays
         self.windows = windows
         self.report = report
-        self.confirmWindow = confirmWindow
         self.globalFrame = globalFrame
         super.init(frame: CGRect(origin: .zero, size: globalFrame.size))
-        setAccessibilityLabel(mode == .window ? "Select a window" : "Drag to select a region")
+        setAccessibilityLabel("Select a window or drag a region")
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func show(_ rect: CGRect?, mode: PickMode, label: String?) {
+        self.mode = mode
+        highlight = rect
+        self.label = label
+        needsDisplay = true
+    }
 
     override func updateTrackingAreas() {
         for area in trackingAreas { removeTrackingArea(area) }
@@ -86,41 +134,60 @@ final class SelectionView: NSView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: mode == .window ? .pointingHand : .crosshair) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
 
     override func mouseMoved(with event: NSEvent) {
-        guard mode == .window else { return }
-        highlightWindow(at: position(event))
+        let next = windows.first { $0.frame.contains(position(event)) }?.frame
+        if next != hover {
+            hover = next
+            needsDisplay = true
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = position(event)
-        if mode == .window {
-            highlightWindow(at: point)
-            if highlight != nil { confirmWindow() }
-            return
-        }
+        dragged = false
         guard let display = displays.first(where: { $0.frame.contains(point) }) else { return }
         dragStart = (point, display)
-        updateRegion(to: point)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if mode == .region { updateRegion(to: position(event)) }
+        guard let dragStart else { return }
+        let point = position(event)
+        if !dragged, hypot(point.x - dragStart.point.x, point.y - dragStart.point.y) < 4 { return }
+        dragged = true
+        updateRegion(to: point)
     }
 
     override func mouseUp(with event: NSEvent) {
-        if mode == .region {
-            updateRegion(to: position(event))
-            dragStart = nil
+        defer { dragStart = nil }
+        let point = position(event)
+        if dragged {
+            updateRegion(to: point)
+            return
+        }
+        pick(at: point)
+    }
+
+    func pick(at point: CGPoint) {
+        if let window = windows.first(where: { $0.frame.contains(point) }) {
+            choose(.window(window.id, owner: window.owner), rect: window.frame, mode: .window, label: window.app)
+        } else if let display = displays.first(where: { $0.frame.contains(point) }) {
+            choose(.display(display.id, region: nil), rect: display.frame, mode: .screen, label: display.name)
         }
     }
 
-    func highlightWindow(at point: CGPoint) {
-        let window = windows.first { $0.frame.contains(point) }
-        highlight = window?.frame
-        report(window.map { .window($0.id, owner: $0.owner) })
-        needsDisplay = true
+    func drag(from start: CGPoint, to end: CGPoint) {
+        guard let display = displays.first(where: { $0.frame.contains(start) }) else { return }
+        dragStart = (start, display)
+        dragged = true
+        updateRegion(to: end)
+        dragStart = nil
+    }
+
+    private func choose(_ target: CaptureTarget?, rect: CGRect?, mode: PickMode, label: String?) {
+        show(rect, mode: mode, label: label)
+        report(target, mode, label)
     }
 
     private func position(_ event: NSEvent) -> CGPoint {
@@ -132,32 +199,51 @@ final class SelectionView: NSView {
         let start = dragStart.point
         let rect = CGRect(x: min(start.x, point.x), y: min(start.y, point.y), width: abs(start.x - point.x),
                           height: abs(start.y - point.y)).intersection(dragStart.display.frame)
-        highlight = rect.isEmpty ? nil : rect
-        report(rect.isEmpty ? nil : .display(dragStart.display.id, region: rect))
-        needsDisplay = true
+        choose(rect.isEmpty ? nil : .display(dragStart.display.id, region: rect), rect: rect.isEmpty ? nil : rect,
+               mode: .region, label: rect.isEmpty ? nil : "Region")
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let dim = NSBezierPath(rect: bounds)
-        dim.windingRule = .evenOdd
-        if let highlight {
-            let frame = highlight.offsetBy(dx: -globalFrame.minX, dy: -globalFrame.minY)
-            let path = NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1),
-                                    xRadius: mode == .window ? 12 : 0, yRadius: mode == .window ? 12 : 0)
-            dim.append(path)
-            if mode == .window {
-                Theme.accent.withAlphaComponent(0.10).setFill()
-                path.fill()
-                Theme.accent.setStroke()
-            } else {
-                NSColor.black.withAlphaComponent(0.02).setFill()
-                path.fill()
-                NSColor.white.setStroke()
+        let frame = highlight?.offsetBy(dx: -globalFrame.minX, dy: -globalFrame.minY)
+        if dims {
+            let dim = NSBezierPath(rect: bounds)
+            if let frame {
+                dim.appendRect(frame)
+                dim.windingRule = .evenOdd
             }
-            path.lineWidth = 2
+            NSColor.black.withAlphaComponent(0.45).setFill()
+            dim.fill()
+        }
+        if let hover, hover != highlight {
+            let path = NSBezierPath(rect: hover.offsetBy(dx: -globalFrame.minX, dy: -globalFrame.minY).insetBy(dx: 1, dy: 1))
+            path.lineWidth = 1
+            NSColor.white.withAlphaComponent(0.5).setStroke()
             path.stroke()
         }
-        NSColor.black.withAlphaComponent(0.37).setFill()
-        dim.fill()
+        guard let frame else { return }
+        let ring = NSBezierPath(rect: frame.insetBy(dx: -1, dy: -1))
+        ring.lineWidth = 2
+        NSColor.white.setStroke()
+        ring.stroke()
+        if let label { drawLabel(label, above: frame) }
     }
+
+    private func drawLabel(_ name: String, above frame: CGRect) {
+        let strong: [NSAttributedString.Key: Any] = [.font: Theme.font(12.5, .semibold), .foregroundColor: Theme.ink]
+        let soft: [NSAttributedString.Key: Any] = [.font: Theme.font(12.5), .foregroundColor: Theme.inkSoft]
+        let tail = lastUsed ? "Last used" : ""
+        let nameSize = name.size(withAttributes: strong)
+        let tailSize = tail.size(withAttributes: soft)
+        let width = nameSize.width + (tail.isEmpty ? 0 : tailSize.width + 17) + 20
+        let y = min(frame.maxY + 6, bounds.height - 30)
+        let pill = CGRect(x: max(4, frame.minX), y: y, width: width, height: 24)
+        pill.fill(Theme.popover, radius: 7, ring: Theme.popoverRing)
+        name.draw(at: CGPoint(x: pill.minX + 10, y: pill.midY - nameSize.height / 2), withAttributes: strong)
+        guard !tail.isEmpty else { return }
+        let bar = CGRect(x: pill.minX + 10 + nameSize.width + 8, y: pill.minY + 6, width: 1, height: 12)
+        bar.fill(Theme.dockLine, radius: 0)
+        tail.draw(at: CGPoint(x: bar.maxX + 8, y: pill.midY - tailSize.height / 2), withAttributes: soft)
+    }
+
+    var lastUsed = false { didSet { needsDisplay = true } }
 }

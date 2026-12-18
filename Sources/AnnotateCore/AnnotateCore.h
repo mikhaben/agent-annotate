@@ -19,9 +19,10 @@ typedef struct {
 AnnotateHistory *annotate_new(void);
 void annotate_free(AnnotateHistory *history);
 bool annotate_add(AnnotateHistory *history, uint64_t scene, size_t kind, const AnnotatePoint *points, size_t count);
-bool annotate_erase(AnnotateHistory *history, uint64_t scene, AnnotatePoint point);
+size_t annotate_trail_hits(const AnnotateHistory *history, uint64_t scene, const AnnotatePoint *points, size_t count,
+                           size_t *indices, size_t capacity);
+bool annotate_erase_trail(AnnotateHistory *history, uint64_t scene, const AnnotatePoint *points, size_t count);
 bool annotate_remove_scene(AnnotateHistory *history, uint64_t scene);
-bool annotate_clear(AnnotateHistory *history);
 bool annotate_undo(AnnotateHistory *history);
 bool annotate_redo(AnnotateHistory *history);
 bool annotate_can_undo(const AnnotateHistory *history);

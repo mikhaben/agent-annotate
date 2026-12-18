@@ -1,12 +1,11 @@
 import AppKit
 
 enum SettingsSection: String, CaseIterable {
-    case general, voice, providers, transformations, shortcuts, links
+    case general, providers, transformations, shortcuts, links
 
     var title: String {
         switch self {
         case .general: "General"
-        case .voice: "Voice"
         case .providers: "Providers"
         case .transformations: "Transformations"
         case .shortcuts: "Shortcuts"
@@ -17,7 +16,6 @@ enum SettingsSection: String, CaseIterable {
     var glyph: Glyph {
         switch self {
         case .general: .gear
-        case .voice: .mic
         case .providers: .key
         case .transformations: .wand
         case .shortcuts: .command
@@ -97,7 +95,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         for section in SettingsSection.allCases { items.append(NavItem(section, choose: choose)) }
         navItems = items
         super.init()
-        window.title = "Agent Annotate Settings"
+        window.title = "Annotate Settings"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbar = NSToolbar(identifier: "settings")
@@ -114,7 +112,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let content = Surface(fill: Theme.pane, radius: 0)
         let sidebar = Surface(fill: Theme.sidebar, radius: 0)
         let line = Surface(fill: Theme.sidebarLine, radius: 0)
-        let nav = column(navItems, spacing: 3)
+        let icon = NSImageView(image: NSApp.applicationIconImage ?? NSImage())
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let identity = stack([icon, text("Annotate", weight: .semibold)], spacing: 11)
+        let nav = column([identity, column(navItems, spacing: 3)], spacing: 18)
+        identity.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 0)
         sidebar.addSubview(nav)
         sidebar.addSubview(line)
         scroll.translatesAutoresizingMaskIntoConstraints = false

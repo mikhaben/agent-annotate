@@ -11,6 +11,35 @@ enum VoiceAudio {
     static let minimumUploadSamples = Int(sampleRate / 10)
 }
 
+struct VoiceProblem: Equatable {
+    var message: String
+    var opensProviders = false
+    var refusedStatus: Int?
+
+    static func classify(_ error: any Error, provider: String) -> VoiceProblem {
+        if error is URLError { return VoiceProblem(message: "The network connection was lost.") }
+        guard let failure = error as? EngineFailure else { return VoiceProblem(message: error.localizedDescription) }
+        switch failure.httpStatus {
+        case 401, 403:
+            let status = failure.httpStatus ?? 401
+            return VoiceProblem(message: "\(provider) refused the key: \(status).", opensProviders: true, refusedStatus: status)
+        case 402:
+            return VoiceProblem(message: "\(provider) says the account is out of credit: 402.", opensProviders: true)
+        case 429 where failure.retryable == false:
+            return VoiceProblem(message: "\(provider) says the account is out of credit: 429.", opensProviders: true)
+        case 429:
+            let wait = failure.retryAfterSeconds.map { ", try again in \(Int($0.rounded(.up))) seconds" } ?? ""
+            return VoiceProblem(message: "\(provider) is limiting requests: 429\(wait).")
+        default:
+            if failure.code == "network" { return VoiceProblem(message: "The network connection was lost.") }
+            if failure.code.hasSuffix("-timeout") {
+                return VoiceProblem(message: "\(provider) didn’t answer in time: \(failure.message)")
+            }
+            return VoiceProblem(message: failure.message)
+        }
+    }
+}
+
 struct VoiceCredential {
     var choice: VoiceChoice
     var key: String?
@@ -62,6 +91,7 @@ final class VoiceRecorder {
         var stopRequested = false
         var cutoff: UInt64?
         var result: SpokenTake?
+        var transcript: String?
         var job: Task<Void, Never>?
     }
 
@@ -75,7 +105,11 @@ final class VoiceRecorder {
     private(set) var inputFailure: String?
     private(set) var disabled = false
     private(set) var closing: Task<Void, Never>?
+    private(set) var problem: VoiceProblem?
+    private(set) var level: Float = 0
     var changed: (() -> Void)?
+    var levelChanged: (() -> Void)?
+    var refused: ((Provider, Int) -> Void)?
 
     private let credential: () throws -> VoiceCredential
     private let services: VoiceServices
@@ -121,6 +155,11 @@ final class VoiceRecorder {
         }
     }
 
+    var takeFailure: String? {
+        for take in takes { if case let .failed(text) = take.state { return text } }
+        return nil
+    }
+
     var failure: String? {
         for take in takes { if case let .failed(text) = take.state { return text } }
         return inputFailure
@@ -147,6 +186,7 @@ final class VoiceRecorder {
 
     func retry() {
         guard !closed else { return }
+        problem = nil
         for take in takes {
             if case .failed = take.state, !take.samples.isEmpty { transcribe(take) }
         }
@@ -305,9 +345,6 @@ final class VoiceRecorder {
             inputFailure = "Voice recording failed: \(redact(failed, key: usedKey))"
             keep(audio ?? [], in: take)
         } else {
-            if !take.stopRequested {
-                notice = "Voice take reached the \(Int(policy.maxTakeSeconds))-second limit. Recording continues in a new take."
-            }
             if let audio {
                 keep(audio, in: take)
             } else {
@@ -347,24 +384,28 @@ final class VoiceRecorder {
         let engine = services.makeTranscriber(current.choice, key)
         take.job = Task { [weak self, weak take] in
             var final: STTResult?
-            var failure: String?
+            var failure: (any Error)?
             do {
                 for try await result in engine.transcribe(.samples(samples, sampleRate: VoiceAudio.sampleRate))
                 where result.state == .final {
                     final = result
                 }
             } catch {
-                failure = error.localizedDescription
+                failure = error
             }
             guard !Task.isCancelled, let self, let take, !self.closed else { return }
             if let failure {
-                take.state = .failed("Transcription failed: \(self.redact(failure, key: key))")
+                var problem = VoiceProblem.classify(failure, provider: current.choice.provider.name)
+                problem.message = self.redact(problem.message, key: key)
+                self.problem = problem
+                if let status = problem.refusedStatus { self.refused?(current.choice.provider, status) }
+                take.state = .failed("Transcription failed: \(self.redact(failure.localizedDescription, key: key))")
             } else {
+                take.transcript = final?.text ?? ""
                 take.result = final.flatMap {
                     SpokenTake(text: $0.text, words: $0.words?.map { ($0.word, $0.start) }, timing: timing)
                 }
                 take.state = .done
-                take.samples = []
             }
             self.wake()
             self.changed?()
@@ -382,6 +423,10 @@ final class VoiceRecorder {
             terminals[turn] = .failed(failure.message)
         case let .capabilityMissing(module, command):
             missing = "\(module.rawValue) for \(command)"
+        case let .audioLevel(rms, _, .capture):
+            level = mode == .recording ? rms : 0
+            levelChanged?()
+            return
         default:
             break
         }

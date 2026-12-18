@@ -278,6 +278,12 @@ final class VoiceRig {
     var screenAccess = true
     var opened: [URL] = []
     let archive = RecordedArchive()
+    var accessibility = false
+    var frontmost: PasteTarget? = PasteTarget(pid: 4242, name: "Notes")
+    var pasteOutcome = PasteOutcome.pasted
+    var pastes: [PasteTarget] = []
+    var quitChoice = QuitChoice.cancel
+    var quitQuestions: [String] = []
     var holdingAccess = false
     var accessRequests = 0
     var inputs = 0
@@ -384,7 +390,7 @@ final class VoiceRig {
         for waiter in waiting { waiter.resume() }
     }
 
-    func app(voice: Bool) -> AnnotateApp {
+    func app(voice: Bool, presentDock: @escaping (OverlayPanel, Bool) -> Void = { _, _ in }) -> AnnotateApp {
         defaults.set(voice, forKey: AnnotateApp.voiceDefaultsKey)
         var services = VoiceServices(
             microphoneAccess: { [unowned self] in
@@ -412,10 +418,17 @@ final class VoiceRig {
             guard let self else { throw CancellationError() }
             return try await self.answer(request)
         }, services: services, defaults: defaults, presentWindow: { _ in }, screenAccess: { [unowned self] in screenAccess },
-           microphoneDenied: { [unowned self] in microphoneDenied }, openURL: { [unowned self] in opened.append($0) }, hotKeys: hotKeys,
-           archive: archive)
+           microphoneDenied: { [unowned self] in microphoneDenied }, openURL: { [unowned self] in opened.append($0) },
+           accessibilityTrusted: { [unowned self] in accessibility }, frontmostApp: { [unowned self] in frontmost },
+           pasteBack: { [unowned self] target in
+               pastes.append(target)
+               return pasteOutcome
+           }, askQuit: { [unowned self] message, detail in
+               quitQuestions.append(message + " " + detail)
+               return quitChoice
+           }, hotKeys: hotKeys, archive: archive)
         let board = pasteboard
-        return AnnotateApp(pasteboard: { board }, presentDock: { _, _ in }, environment: environment)
+        return AnnotateApp(pasteboard: { board }, presentDock: presentDock, environment: environment)
     }
 
     func session() throws -> CaptureSession {
@@ -457,7 +470,7 @@ enum VoiceCheck {
     }
 
     static func mark(_ session: CaptureSession) async throws {
-        session.arm(.pen, at: session.frame)
+        session.select(.pen, at: session.frame)
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 15, y: 15))
         await session.pendingMark?.value
@@ -498,7 +511,6 @@ enum VoiceCheck {
 
 extension AnnotateApp {
     func attachVoiceFixture(_ session: CaptureSession) -> RecordingDock {
-        dismissCopyConfirmation()
         anchor = DisplayArea(id: 1, frame: session.frame)
         self.session = session
         let recording = makeRecordingDock()
@@ -515,8 +527,12 @@ extension AnnotateApp {
 @MainActor
 final class RecordedArchive: SessionArchive {
     var saved: [FinishedSession] = []
+    var refusal: String?
+    var inspect: ((FinishedSession) throws -> Void)?
 
-    func save(_ session: FinishedSession) throws {
+    func save(_ session: FinishedSession) async throws {
+        if let refusal { throw VoiceFailure(message: refusal) }
+        try inspect?(session)
         saved.append(session)
     }
 }

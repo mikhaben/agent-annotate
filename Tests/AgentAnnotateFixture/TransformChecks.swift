@@ -156,19 +156,31 @@ extension AnnotateApp {
         try VoiceCheck.expect(review.spokenText == "Spoken notes:\nFix the header.", "Review must show the untransformed notes")
         try VoiceCheck.expect(rig.pasteboard.pasteboardItems?.isEmpty != false, "A failed transformation must not copy")
         try VoiceCheck.expect(try VoiceCheck.button("Retry", in: review.view).isHidden == false, "Review must offer Retry")
-        try VoiceCheck.expect(![dock.noticeText ?? "", app.dockNotice ?? ""].contains { $0.contains(fixtureKey) },
+        try VoiceCheck.expect(![dock.noticeText ?? "", app.dockNotice?.text ?? ""].contains { $0.contains(fixtureKey) },
                               "The key leaked into a notice")
-        try VoiceCheck.button("Copy", in: review.view).performClick(nil)
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nFix the header.", "Copy in review copies what review shows")
         rig.textReply = { request in (200, VoiceRig.chat("Fixed: \(VoiceRig.userText(request))")) }
         try VoiceCheck.button("Retry", in: review.view).performClick(nil)
         try await VoiceCheck.waitUntil("Retry finishes") { app.notesOutcome != .running }
         try VoiceCheck.expect(review.voiceStatusText == nil && review.spokenText == "Spoken notes:\nFixed: Fix the header.",
                               "A successful retry must show the transformed notes")
         try VoiceCheck.button("Copy", in: review.view).performClick(nil)
+        await app.landingJob?.value
         try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nFixed: Fix the header.",
                               "Review copy after retry produced \(VoiceCheck.copiedText(rig) ?? "nil")")
         app.teardown()
+
+        let failing = try TransformCheck.rig()
+        defer { failing.finish() }
+        try TransformCheck.store([TransformCheck.spelling], in: failing)
+        failing.textReply = { _ in (500, Data()) }
+        let (plain, _, _) = try await TransformCheck.record(failing)
+        _ = plain.key(try VoiceCheck.enter())
+        try await VoiceCheck.waitUntil("the failure opens review") { plain.review != nil && plain.notesOutcome != .running }
+        guard let shown = plain.review else { throw VoiceFailure(message: "A failed transformation must open review") }
+        try VoiceCheck.button("Copy", in: shown.view).performClick(nil)
+        await plain.landingJob?.value
+        try VoiceCheck.expect(VoiceCheck.copiedText(failing) == "Spoken notes:\nFix the header.", "Copy in review copies what review shows")
+        plain.teardown()
     }
 
     private static func checkMissingKeyFails() async throws {
@@ -194,9 +206,6 @@ extension AnnotateApp {
         app.showReview()
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
         try await VoiceCheck.waitUntil("review shows transformed notes") { review.spokenText == "Spoken notes:\none(Fix the header.)" }
-        try VoiceCheck.button("Copy", in: review.view).performClick(nil)
-        try VoiceCheck.expect(rig.textRequests.count == 1 && VoiceCheck.copiedText(rig) == "Spoken notes:\none(Fix the header.)",
-                              "Copy must reuse the transformed notes")
         app.setTransformations([TransformCheck.spelling, TransformCheck.bullets])
         try await VoiceCheck.waitUntil("the longer list runs") { review.spokenText == "Spoken notes:\ntwo(one(Fix the header.))" }
         try VoiceCheck.expect(rig.textRequests.count == 3, "A changed list must run again")
@@ -204,6 +213,10 @@ extension AnnotateApp {
         try await VoiceCheck.quiet()
         try VoiceCheck.expect(rig.textRequests.count == 3 && review.spokenText == "Spoken notes:\none(Fix the header.)",
                               "An unchanged list and notes must reuse the cached result")
+        try VoiceCheck.button("Copy", in: review.view).performClick(nil)
+        await app.landingJob?.value
+        try VoiceCheck.expect(rig.textRequests.count == 3 && VoiceCheck.copiedText(rig) == "Spoken notes:\none(Fix the header.)",
+                              "Copy must reuse the transformed notes")
         app.teardown()
     }
 

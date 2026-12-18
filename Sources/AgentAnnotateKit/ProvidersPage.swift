@@ -48,6 +48,8 @@ final class ProviderRow: NSObject, NSTextFieldDelegate {
     let add: TileButton
     let save: TileButton
     let remove: TileButton
+    let replace: TileButton
+    let refusedStatus = StatusView("Refused", good: false)
     let busy = stack([GlyphView(.spinner, side: 18, color: Theme.inkSoft), text("Verifying…", weight: .semibold, color: Theme.inkSoft)],
                      spacing: 8)
     let message = NoticeBox("")
@@ -62,6 +64,7 @@ final class ProviderRow: NSObject, NSTextFieldDelegate {
         }
         save = TileButton("Save", style: .primary) { [weak keys] in keys?.submit(provider) }
         remove = TileButton("Remove", style: .remove) { [weak keys] in keys?.remove(provider) }
+        replace = TileButton("Replace") { [weak keys] in keys?.edit(provider) }
         super.init()
         add.identifier = NSUserInterfaceItemIdentifier("Add key \(provider.name)")
         save.identifier = NSUserInterfaceItemIdentifier("Save \(provider.name)")
@@ -72,7 +75,8 @@ final class ProviderRow: NSObject, NSTextFieldDelegate {
         let name = text(provider.name, weight: .semibold)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let line = stack([stack([name, stack(badges, spacing: 4)], spacing: 12), spacer, field, busy, add, save, remove],
+        let line = stack([stack([name, stack(badges, spacing: 4)], spacing: 12), spacer, refusedStatus, field, busy, add, save,
+                          replace, remove],
                          spacing: 8)
         line.setCustomSpacing(14, after: spacer)
         let body = column([line, message], spacing: 10)
@@ -105,6 +109,10 @@ final class ProviderRow: NSObject, NSTextFieldDelegate {
         case .verifying: shown = [field, busy]
         case let .saved(mask):
             shown = [field, remove]
+            if let status = keys.rejections[provider] {
+                shown = [refusedStatus, field, replace]
+                refusedStatus.set("Refused · \(status)", good: false)
+            }
             field.input.stringValue = ""
             field.show(mask: mask, enabled: true)
             note = keys.failedRemovals[provider]
@@ -119,7 +127,7 @@ final class ProviderRow: NSObject, NSTextFieldDelegate {
             field.show(mask: nil, enabled: state != .verifying)
             if field.input.stringValue != keys.drafts[provider] ?? "" { field.input.stringValue = keys.drafts[provider] ?? "" }
         }
-        for view in [field, busy, add, save, remove] as [NSView] { view.isHidden = !shown.contains(view) }
+        for view in [refusedStatus, field, busy, add, save, replace, remove] as [NSView] { view.isHidden = !shown.contains(view) }
         save.isEnabled = !(keys.drafts[provider] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         message.label.stringValue = note ?? ""
         message.isHidden = note == nil
@@ -169,62 +177,5 @@ final class ProvidersPage: SettingsPage {
     func focus(_ provider: Provider) {
         guard let row = row(provider), !row.field.input.isHidden else { return }
         row.field.window?.makeFirstResponder(row.field.input)
-    }
-}
-
-@MainActor
-final class VoicePage: SettingsPage {
-    let view: NSView
-    let voice: SwitchControl
-    let provider = Dropdown("Transcription provider")
-    let model = Dropdown("Transcription model")
-    private let needsKey: SettingsRow
-    private let transcription: NSView
-    private let microphone: NSView
-    private unowned let app: AnnotateApp
-
-    init(app: AnnotateApp) {
-        self.app = app
-        voice = SwitchControl("Voice for new captures", isOn: false) { [weak app] _ in app?.toggleVoice() }
-        needsKey = SettingsRow(glyph: .key, title: "Voice needs a provider key.", trailing: [
-            TileButton("Open Providers", style: .primary) { [weak app] in app?.settings?.show(.providers) },
-        ])
-        transcription = group("Transcription", [
-            SettingsRow(title: "Provider", trailing: [provider]),
-            SettingsRow(title: "Model", trailing: [model]),
-        ])
-        let open = TileButton("Open System Settings", height: 32) { [weak app] in
-            if let url = SystemSettings.microphone { app?.environment.openURL(url) }
-        }
-        microphone = group("Microphone", [NoticeBox("Microphone access is denied.", trailing: [open])])
-        view = page("Voice", [
-            group(nil, [SettingsRow(glyph: .mic, title: "Voice for new captures", trailing: [voice]), needsKey]),
-            transcription, microphone,
-        ])
-        provider.picked = { [weak app] value in
-            guard let app, let chosen = Provider(rawValue: value) else { return }
-            app.chooseVoice(VoiceChoice(provider: chosen, model: chosen.voiceModels.first?.id ?? ""))
-        }
-        model.picked = { [weak app] value in
-            guard let app else { return }
-            app.chooseVoice(VoiceChoice(provider: app.voiceChoice.provider, model: value))
-        }
-    }
-
-    var microphoneHidden: Bool { microphone.isHidden }
-
-    func refresh() {
-        let saved = app.keys.saved
-        let choice = app.voiceChoice
-        let ready = saved.contains(choice.provider)
-        voice.isOn = app.wantsVoice && ready
-        needsKey.isHidden = !saved.isEmpty
-        transcription.isHidden = saved.isEmpty
-        provider.placeholder = "\(choice.provider.name) · no key"
-        provider.groups = [DropdownGroup(options: saved.map { DropdownOption(value: $0.rawValue, label: $0.name) })]
-        provider.selection = choice.provider.rawValue
-        model.groups = [DropdownGroup(options: choice.provider.voiceModels.map { DropdownOption(value: $0.id, label: $0.label) })]
-        model.selection = choice.model
-        microphone.isHidden = !app.environment.microphoneDenied()
     }
 }

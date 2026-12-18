@@ -115,28 +115,43 @@ struct KeyCombo: Codable, Hashable {
 }
 
 enum Command: String, CaseIterable, Codable {
-    case open, pen, arrow, rectangle, pin, eraser, undo, redo, copy, disarm
+    case open, pointer, pen, arrow, rectangle, pin, laser, eraser, undo, redo, copy, pause, disarm
 
-    static let toolbar: [Command] = [.pen, .arrow, .rectangle, .pin, .eraser, .undo, .redo, .copy, .disarm]
+    static let toolbar: [Command] = [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser, .undo, .redo, .copy,
+                                     .pause, .disarm]
+
+    static let groups: [(title: String, commands: [Command])] = [
+        ("Capture", [.open]),
+        ("Tools", [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser]),
+        ("Edit", [.undo, .redo]),
+        ("Session", [.copy, .pause, .disarm]),
+    ]
 
     var name: String {
         switch self {
         case .open: "Open the picker"
+        case .pointer: "Use the app"
         case .pen: "Pen"
         case .arrow: "Arrow"
         case .rectangle: "Rectangle"
         case .pin: "Pin"
+        case .laser: "Laser"
         case .eraser: "Eraser"
         case .undo: "Undo"
         case .redo: "Redo"
-        case .copy: "Copy capture"
-        case .disarm: "Disarm tool or open review"
+        case .copy: "Start, then finish"
+        case .pause: "Pause or resume"
+        case .disarm: "Cancel"
         }
     }
 
     var glyph: Glyph {
         switch self {
-        case .open, .pen: .pencil
+        case .open: .scan
+        case .pointer: .pointer
+        case .pen: .pencil
+        case .laser: .laser
+        case .pause: .pause
         case .arrow: .arrow
         case .rectangle: .rectangle
         case .pin: .pin
@@ -144,7 +159,7 @@ enum Command: String, CaseIterable, Codable {
         case .undo: .undo
         case .redo: .redo
         case .copy: .check
-        case .disarm: .alert
+        case .disarm: .cross
         }
     }
 
@@ -155,6 +170,7 @@ enum Command: String, CaseIterable, Codable {
         case .rectangle: .rectangle
         case .pin: .pin
         case .eraser: .eraser
+        case .laser: .laser
         default: nil
         }
     }
@@ -164,7 +180,10 @@ enum Command: String, CaseIterable, Codable {
     var standard: KeyCombo {
         switch self {
         case .open: KeyCombo(code: UInt16(kVK_ANSI_A), key: "A", command: true, shift: true)
+        case .pointer: KeyCombo(code: UInt16(kVK_ANSI_V), key: "V")
         case .pen: KeyCombo(code: UInt16(kVK_ANSI_P), key: "P")
+        case .laser: KeyCombo(code: UInt16(kVK_ANSI_L), key: "L")
+        case .pause: KeyCombo(code: UInt16(kVK_ANSI_P), key: "P", command: true, shift: true)
         case .arrow: KeyCombo(code: UInt16(kVK_ANSI_A), key: "A")
         case .rectangle: KeyCombo(code: UInt16(kVK_ANSI_B), key: "B")
         case .pin: KeyCombo(code: UInt16(kVK_ANSI_N), key: "N")

@@ -41,9 +41,12 @@ private final class Fixtures {
         let left = DisplayArea(id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))
         let right = DisplayArea(id: 2, frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080))
         var reported: CaptureTarget?
-        let view = SelectionView(mode: .region, displays: [left, right], windows: [],
+        var mode = PickMode.region
+        let window = WindowChoice(id: 77, owner: 9, frame: CGRect(x: 1600, y: 200, width: 400, height: 300), app: "Notes",
+                                  bundle: "com.example.notes")
+        let view = SelectionView(mode: .region, displays: [left, right], windows: [window],
                                  globalFrame: left.frame.union(right.frame),
-                                 report: { reported = $0 }, confirmWindow: {})
+                                 report: { target, picked, _ in reported = target; mode = picked })
         func drag(from start: CGPoint, to end: CGPoint) throws {
             for (type, point) in [(NSEvent.EventType.leftMouseDown, start), (.leftMouseDragged, end), (.leftMouseUp, end)] {
                 guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
@@ -61,14 +64,18 @@ private final class Fixtures {
         try require(reported == .display(1, region: CGRect(x: 1300, y: 300, width: 140, height: 200)),
                     "A drag across a display edge must stop at the display it started on")
         try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 100, y: 100))
-        try require(reported == nil, "A click without a drag must leave Start without a region")
-        try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 101, y: 101))
-        let tiny = CGRect(x: 100, y: 100, width: 1, height: 1)
-        try require(reported == .display(1, region: tiny), "A one-point drag must select a one-point region")
+        try require(reported == .display(1, region: nil) && mode == .screen, "A click on the desktop must pick that screen")
+        try drag(from: CGPoint(x: 1700, y: 300), to: CGPoint(x: 1700, y: 300))
+        try require(reported == .window(77, owner: 9) && mode == .window, "A click on a window must pick that window")
+        try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 103, y: 101))
+        try require(reported == .display(1, region: nil), "A jitter under 4 points is a click, not a region")
+        try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 105, y: 105))
+        let tiny = CGRect(x: 100, y: 100, width: 5, height: 5)
+        try require(reported == .display(1, region: tiny) && mode == .region, "A short drag must select a small region")
         for scale: CGFloat in [1, 2] {
             let geometry = try CaptureGeometry.display(frame: left.frame, region: tiny, scale: scale)
-            try require(geometry.width == Int(scale) && geometry.height == Int(scale) && geometry.frame == tiny,
-                        "A one-point region at \(scale)x must capture \(Int(scale)) px square")
+            try require(geometry.width == 5 * Int(scale) && geometry.height == 5 * Int(scale) && geometry.frame == tiny,
+                        "A five-point region at \(scale)x must capture \(5 * Int(scale)) px square")
         }
     }
 
@@ -85,31 +92,33 @@ private final class Fixtures {
             return current
         }
         let overlay = DrawingOverlay(session: session, validateStart: { true })
-        let dock = RecordingDock { action in
+        let dock = RecordingDock(video: false) { action in
             switch action {
-            case let .tool(tool): session.arm(tool, at: session.frame)
+            case let .tool(tool): session.select(tool, at: session.frame)
             case .pause: session.togglePause()
             case .undo: session.undo()
             case .redo: session.redo()
-            case .clear: session.clear()
             case .cancel: session.discard()
-            case .review:
+            case .viewer:
                 do { try session.review() } catch { reviewError = error }
             case .finish:
                 break
             }
         }
         session.changed = { [weak session, weak overlay, weak dock] in
-            if let session { overlay?.update(session); dock?.update(session) }
+            if let session { overlay?.update(session); dock?.update(session, state: DockState()) }
         }
-        dock.update(session)
-        try require(overlay.panel.ignoresMouseEvents, "The new overlay must pass pointer events through")
+        dock.update(session, state: DockState())
+        overlay.update(session)
+        try require(!overlay.panel.ignoresMouseEvents && session.tool == .pen, "A new capture starts with the pen armed")
+        try click("Use the app", in: dock.view)
+        try require(overlay.panel.ignoresMouseEvents, "The pointer tool must pass clicks to the app")
         try click("Pen", in: dock.view)
         try require(!overlay.panel.ignoresMouseEvents, "An armed annotation tool must accept a gesture")
         overlay.canvas.start?(inner)
         overlay.canvas.move?(penEnd)
         overlay.canvas.end?(penEnd)
-        try require(overlay.panel.ignoresMouseEvents, "Mouse-up must release the pointer before the screenshot returns")
+        try require(!overlay.panel.ignoresMouseEvents && session.tool == .pen, "The pen must stay armed after a stroke")
         await session.pendingMark?.value
         try require(session.marks.count == 1, "The first gesture must survive the pass-through transition")
 
@@ -124,21 +133,21 @@ private final class Fixtures {
         try click("Eraser", in: dock.view)
         overlay.canvas.start?(inner)
         overlay.canvas.end?(inner)
-        try require(overlay.panel.ignoresMouseEvents, "The eraser must release after one gesture")
-        try click("Review captures", in: dock.view)
+        try require(!overlay.panel.ignoresMouseEvents && session.tool == .eraser, "The eraser must stay armed")
+        try click("Captures", in: dock.view)
         if let reviewError { throw reviewError }
         try require(session.reviewImages.count == 1 && requests == 2, "Erasing the last mark removes its scene without recapturing pixels")
         try require(tryImage(session.reviewImages.first, x: 8, y: 8)[2] > 160, "The older blue scene must survive")
         session.resume()
         try click("Undo", in: dock.view)
         try click("Redo", in: dock.view)
-        try click("Review captures", in: dock.view)
+        try click("Captures", in: dock.view)
         if let reviewError { throw reviewError }
         try require(session.reviewImages.count == 1, "Redo must remove the reintroduced scene again")
         session.resume()
         try click("Undo", in: dock.view)
         session.text = "Move the date closer to Today."
-        try click("Review captures", in: dock.view)
+        try click("Captures", in: dock.view)
         if let reviewError { throw reviewError }
         let result = session.export
         try require(result.images.count == 2, "Undo must restore the second scene")
@@ -152,9 +161,12 @@ private final class Fixtures {
                     "Pen ink must be placed at the correct Retina pixel and width")
 
         session.resume()
-        try click("Clear marks", in: dock.view)
-        try click("Review captures", in: dock.view)
+        try require(session.clearScreen() == 1, "Clear must remove the marks on the screen shown last")
+        try click("Captures", in: dock.view)
         if let reviewError { throw reviewError }
+        try require(session.reviewImages.count == 1 && tryImage(session.reviewImages.first, x: 8, y: 8)[2] > 160,
+                    "Clear must remove only the screen shown last")
+        _ = session.removeReviewCapture(at: 0)
         try require(session.reviewImages.isEmpty, "Clear must never resurrect or automatically refresh old images")
         current = clean
         session.captureClean(at: bounds)
@@ -180,15 +192,15 @@ private final class Fixtures {
             }
         }
         let overlay = DrawingOverlay(session: session, validateStart: { true })
-        let dock = RecordingDock { action in
+        let dock = RecordingDock(video: false) { action in
             if case .pause = action { session.togglePause() }
         }
         session.changed = { [weak session, weak overlay, weak dock] in
-            if let session { overlay?.update(session); dock?.update(session) }
+            if let session { overlay?.update(session); dock?.update(session, state: DockState()) }
         }
         for cancel in [false, true] {
             if session.phase == .paused { session.togglePause() }
-            session.arm(.pen, at: bounds)
+            session.select(.pen, at: bounds)
             overlay.canvas.start?(inner)
             overlay.canvas.end?(inner)
             if source == nil {
@@ -200,7 +212,7 @@ private final class Fixtures {
             } else {
                 try click("Pause", in: dock.view)
             }
-            try require(overlay.panel.ignoresMouseEvents, "Pausing or cancelling a pending mark must release the pointer")
+            try require(overlay.panel.ignoresMouseEvents, "Pausing or cancelling a pending mark must pass clicks through")
             source?.resume(returning: data)
             source = nil
             await late?.value
@@ -212,16 +224,17 @@ private final class Fixtures {
     func render(to path: String) throws {
         let frame = CGRect(x: 0, y: 0, width: 1120, height: 650)
         let scene = DockFixtureBackdrop(frame: frame)
-        let dock = RecordingDock { _ in }
+        let dock = RecordingDock(video: false) { _ in }
         let session = CaptureSession(target: target, frame: frame) { _ in throw CaptureIssue.noImage }
         _ = session.marks.add(scene: 1, tool: .arrow, points: [CGPoint(x: 10, y: 10)])
         _ = session.marks.add(scene: 1, tool: .pin, points: [CGPoint(x: 70, y: 30)])
-        dock.update(session)
+        dock.update(session, state: DockState())
         let fit = dock.view.fittingSize
         dock.view.frame = CGRect(x: round(frame.midX - fit.width / 2), y: 26, width: fit.width, height: fit.height)
         scene.addSubview(dock.view)
         scene.layoutSubtreeIfNeeded()
-        try require(fit.width >= 470 && fit.width < 600 && fit.height == 49, "The centered dock must fit the approved control scale")
+        try require(fit.width >= 560 && fit.width < 760 && fit.height == 49,
+                    "The centered dock must fit the approved control scale, got \(fit.width)×\(fit.height)")
         guard let bitmap = scene.bitmapImageRepForCachingDisplay(in: frame) else {
             throw FixtureFailure.check("Offscreen AppKit rendering could not create a bitmap")
         }
@@ -327,8 +340,8 @@ struct AgentAnnotateFixture {
     @MainActor static func main() async {
         do {
             let args = Array(CommandLine.arguments.dropFirst())
-            if args.count == 3, args[0] == "--check-bundle-info" {
-                try checkBundleInfo(args[1], binary: args[2])
+            if args.count == 4, args[0] == "--check-bundle-info" {
+                try checkBundleInfo(args[1], binary: args[2], icon: args[3])
                 return
             }
             if args.count == 2, args[0] == "--video-scratch" {
@@ -389,13 +402,22 @@ struct AgentAnnotateFixture {
         }
     }
 
-    private static func checkBundleInfo(_ path: String, binary: String) throws {
+    @MainActor private static func checkBundleInfo(_ path: String, binary: String, icon: String) throws {
         let data = try Data(contentsOf: URL(fileURLWithPath: path))
         let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         let routes = info?["CFBundleURLTypes"] as? [[String: Any]]
         try require(info?["CFBundleIdentifier"] as? String == "com.mikeben.agent-annotate"
-                    && info?["CFBundleDisplayName"] as? String == "Agent Annotate",
-                    "The bundle must identify Agent Annotate")
+                    && info?["CFBundleDisplayName"] as? String == "Annotate"
+                    && info?["CFBundleName"] as? String == "Annotate",
+                    "The bundle must keep its identifier and show the name Annotate")
+        try require(info?["CFBundleIconFile"] as? String == "AppIcon", "The bundle must name the AppIcon icon file")
+        let widths = Set((NSImage(contentsOfFile: icon)?.representations ?? []).map(\.pixelsWide))
+        try require(widths.isSuperset(of: [16, 32, 64, 128, 256, 512, 1024]),
+                    "The app icon must carry every size from 16 to 1024 pixels, found \(widths.sorted())")
+        let menuBar = MenuBarIcon.image()
+        try require(menuBar.isTemplate && menuBar.size == NSSize(width: 18, height: 18)
+                    && menuBar.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil,
+                    "The menu bar icon must be an 18-point template image that renders")
         try require(routes?.compactMap { $0["CFBundleURLSchemes"] as? [String] } == [["agent-annotate"]],
                     "The bundle must declare the agent-annotate URL scheme")
         let microphone = info?["NSMicrophoneUsageDescription"] as? String ?? ""

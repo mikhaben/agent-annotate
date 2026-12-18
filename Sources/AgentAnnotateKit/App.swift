@@ -9,11 +9,13 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     let capture = NativeCapture()
     let dock = OverlayPanel()
     var selection: OverlayPanel?
+    var selectionView: SelectionView?
     var picker: PickerDock?
     var recording: RecordingDock?
     var review: ReviewDock?
     var session: CaptureSession?
     var overlay: DrawingOverlay?
+    var dim: DimPanel?
     var statusItem: NSStatusItem?
     var statusMenu: NSMenu?
     var statusMenuWait: (moves: any NSObjectProtocol, limit: Task<Void, Never>, open: () -> Void)?
@@ -26,6 +28,9 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var pickerNeedsSelection = false
     var pickMode = PickMode.screen
     var chosen: CaptureTarget?
+    var chosenLabel: String?
+    var lastUsedShown = false
+    var windowChoices: [WindowChoice] = []
     var anchor: DisplayArea?
     var wantsVideo: Bool
     var video: SilentVideo?
@@ -34,7 +39,6 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var watchWindow: Task<Void, Never>?
     var videoExport: Task<Void, Never>?
     var videoExportMessage: String?
-    var copyConfirmation: Task<Void, Never>?
     var termination: DispatchSourceSignal?
     var permissionRequested = false
     var reportedIssue: String?
@@ -50,6 +54,23 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var pendingCopy: Task<Void, Never>?
     var voiceHeld = false
     var copyNotice: String?
+    var pickerNotice: Notice?
+    var openedByLink = false
+    var pasteTarget: PasteTarget?
+    var askingDiscard = false
+    var cleared: (count: Int, hide: Task<Void, Never>)?
+    var sessionEvent: Notice?
+    var finishFailed = false
+    var landing: Landing?
+    var landingJob: Task<Void, Never>?
+    var resultTimer: Task<Void, Never>?
+    var recordedSeconds: Duration = .zero
+    var stretchStart: ContinuousClock.Instant?
+    var ticker: Task<Void, Never>?
+    var spaceHeld = false
+    var quitReply: ((Bool) -> Void)?
+    lazy var showViewer: ([Data], Int) -> Void = { [weak self] _, _ in self?.showReview() }
+    lazy var showHistory: () -> Void = { [weak self] in self?.showSettings() }
 
     init(pasteboard: @escaping () -> NSPasteboard = { .general },
          presentDock: @escaping (OverlayPanel, Bool) -> Void = { panel, key in
@@ -65,6 +86,8 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         dock.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
         dock.hasShadow = true
         dock.shortcut = { [weak self] in self?.key($0) == true }
+        dock.keyUp = { [weak self] in self?.keyUp($0) == true }
+        dock.becameKey = { [weak self] in self?.endBorrowedPointer() }
     }
 
     public override convenience init() {
@@ -73,6 +96,14 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
 
     static let voiceDefaultsKey = "voiceEnabled"
     static let videoDefaultsKey = "videoEnabled"
+    static let dimDefaultsKey = "dimOutsideCapture"
+    static let retentionDefaultsKey = "sessionRetentionDays"
+
+    var dimsOutside: Bool { environment.defaults.object(forKey: Self.dimDefaultsKey) as? Bool ?? true }
+
+    var finishDestination: FinishDestination {
+        environment.defaults.string(forKey: FinishDestination.defaultsKey).flatMap(FinishDestination.init) ?? .copy
+    }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         monitorTermination()
@@ -100,8 +131,12 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
                 && route.percentEncodedPath.isEmpty && route.user == nil && route.password == nil
                 && route.port == nil && route.fragment == nil
         }) {
-            openPicker()
+            openPicker(byLink: true)
         }
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        decideQuit { NSApp.reply(toApplicationShouldTerminate: $0) }
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
@@ -109,589 +144,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         environment.hotKeys.unregister()
     }
 
-    @objc func openPicker() {
-        dismissCopyConfirmation()
-        guard !opening, session == nil, !dock.isVisible else { return }
-        guard let display = display(at: NSEvent.mouseLocation) else {
-            alert(CaptureIssue.targetLost)
-            teardown()
-            return
-        }
-        anchor = display
-        opening = true
-        let picker = PickerDock(select: { [weak self] in self?.select($0) },
-                                toggleVideo: { [weak self] in
-                                    guard let self else { return }
-                                    setVideo(!wantsVideo)
-                                }, toggleVoice: { [weak self] in self?.toggleVoice() }, begin: { [weak self] in self?.startCapture() },
-                                cancel: { [weak self] in self?.teardown() })
-        self.picker = picker
-        select(.screen)
-        place(picker.view, key: true)
-    }
-
     @objc func quit() { NSApp.terminate(self) }
-
-    func select(_ mode: PickMode) {
-        resetPickerSelection()
-        pickerNeedsSelection = false
-        pickMode = mode
-        switch mode {
-        case .screen:
-            chosen = anchor.map { .display($0.id, region: nil) }
-        case .region:
-            chosen = nil
-            chooseOnScreen(windows: [])
-        case .window:
-            chosen = nil
-            guard requestPermission() else { updatePicker(); return }
-            pickerBusy = true
-            prepare = Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let windows = try await capture.windowChoices()
-                    try Task.checkCancellation()
-                    if windows.isEmpty {
-                        alert(CaptureIssue.targetLost)
-                    } else {
-                        chooseOnScreen(windows: windows)
-                    }
-                } catch is CancellationError {
-                } catch { if !Task.isCancelled { alert(error) } }
-                guard !Task.isCancelled else { return }
-                pickerBusy = false
-                updatePicker()
-            }
-        }
-        updatePicker()
-    }
-
-    func resetPickerSelection() {
-        prepare?.cancel()
-        prepare = nil
-        pickerBusy = false
-        chosen = nil
-        selection?.orderOut(nil)
-        selection = nil
-    }
-
-    func chooseOnScreen(windows: [WindowChoice]) {
-        let displays = DisplayArea.available
-        let frame = displays.reduce(CGRect.null) { $0.union($1.frame) }
-        guard !frame.isNull else { return }
-        let panel = OverlayPanel(frame: frame)
-        panel.allowsKey = false
-        panel.level = .popUpMenu
-        panel.acceptsMouseMovedEvents = true
-        let content = SelectionView(mode: pickMode, displays: displays, windows: windows, globalFrame: frame,
-                                    report: { [weak self, weak panel] target in
-                                        guard let self, let panel, self.selection === panel else { return }
-                                        self.chosen = target
-                                        self.updatePicker()
-                                    }, confirmWindow: { [weak self, weak panel] in
-                                        guard let self, let panel, self.selection === panel else { return }
-                                        self.startCapture()
-                                    })
-        panel.contentView = content
-        selection = panel
-        panel.orderFrontRegardless()
-        if pickMode == .window { content.highlightWindow(at: NSEvent.mouseLocation) }
-    }
-
-    func updatePicker() {
-        guard let picker else { return }
-        picker.update(mode: pickMode, hasTarget: chosen != nil, recordsVideo: wantsVideo, recordsVoice: wantsVoice,
-                      busy: pickerBusy, needsSelection: pickerNeedsSelection)
-        if dock.isVisible, dock.contentView === picker.view { place(picker.view) }
-    }
-
-    func startCapture() {
-        guard let chosen, !pickerBusy, requestPermission() else { return }
-        pickerBusy = true
-        updatePicker()
-        prepare = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let frame = try await capture.bounds(chosen)
-                try Task.checkCancellation()
-                let video = wantsVideo ? try SilentVideo() : nil
-                begin(target: chosen, frame: frame, video: video)
-            } catch is CancellationError {
-            } catch { if !Task.isCancelled { alert(error) } }
-            guard !Task.isCancelled else { return }
-            pickerBusy = false
-            updatePicker()
-        }
-    }
-
-    func requestPermission() -> Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
-        if !permissionRequested {
-            permissionRequested = true
-            if CGRequestScreenCaptureAccess() { return true }
-        }
-        alert(CaptureIssue.permission)
-        return false
-    }
-
-    func begin(target: CaptureTarget, frame: CGRect, video: SilentVideo?) {
-        selection?.orderOut(nil)
-        selection = nil
-        picker = nil
-        opening = false
-        self.video = video
-        if let display = display(at: CGPoint(x: frame.midX, y: frame.midY)) { anchor = display }
-        let session = CaptureSession(target: target, frame: frame) { [capture] bounds in
-            try await capture.capture(target, expected: bounds)
-        }
-        self.session = session
-        overlay = DrawingOverlay(session: session, validateStart: { [weak self] in
-            self?.validateGesture() == true
-        })
-        overlay?.canvas.end = { [weak self, weak session] point in
-            guard let self, self.validateGesture() else { return }
-            session?.end(at: point)
-        }
-        overlay?.panel.orderFrontRegardless()
-        let recording = makeRecordingDock()
-        self.recording = recording
-        session.changed = { [weak self] in self?.updateSession() }
-        session.transformed = { [weak self] notes in self?.transformedNotes(notes) }
-        startVoice()
-        updateSession()
-        place(recording.view, key: true)
-        startVideo()
-        followWindow()
-    }
-
-    func makeRecordingDock() -> RecordingDock {
-        let dock = RecordingDock { [weak self] action in self?.handle(action) }
-        dock.setShortcuts(shortcuts)
-        return dock
-    }
-
-    func updateSession() {
-        guard let session else { return }
-        voice?.set(voiceMode)
-        session.spoken = voice?.spoken ?? []
-        overlay?.update(session)
-        if let recording {
-            recording.update(session, savingVideo: videoExport != nil, notice: dockNotice, kind: dockNoticeKind,
-                             voice: voice?.isPending == true || !session.spoken.isEmpty || voice?.failure != nil)
-            if dock.contentView === recording.view { place(recording.view) }
-        }
-        if session.phase == .review {
-            review?.update()
-            if let review { showNotes(in: review) }
-            if let review { place(review.view) }
-        } else if let message = session.message, message != reportedIssue {
-            reportedIssue = message
-            alert(message)
-        } else if session.message == nil {
-            reportedIssue = nil
-        }
-    }
-
-    func handle(_ action: DockAction) {
-        guard let session else { return }
-        copyNotice = nil
-        switch action {
-        case let .tool(tool):
-            do { session.arm(tool, at: try drawingFrame(session)) } catch { alert(error) }
-        case .undo:
-            session.undo()
-        case .redo:
-            session.redo()
-        case .clear:
-            session.clear()
-        case .pause:
-            session.togglePause()
-            if session.phase == .paused { pauseVideo() } else { startVideo() }
-        case .review:
-            showReview()
-        case .finish:
-            copyCapture()
-        case .cancel:
-            guard video?.hasUnsavedRecording == true || voice?.failure != nil else {
-                teardown()
-                return
-            }
-            pendingCopy?.cancel()
-            pendingCopy = nil
-            showReview()
-        }
-    }
-
-    func showReview(copiedImages: [Data]? = nil) {
-        guard let session, session.phase == .recording || session.phase == .paused, pendingCopy == nil else { return }
-        holdVoice()
-        if let pendingMark = session.pendingMark {
-            Task { [weak self, weak session] in
-                await pendingMark.value
-                guard let self, let session, self.session === session else { return }
-                self.voiceHeld = false
-                self.showReview(copiedImages: copiedImages)
-                if !self.voiceHeld { self.updateSession() }
-            }
-            return
-        }
-        do {
-            try session.review(images: copiedImages)
-            pauseVideo()
-            overlay?.panel.orderOut(nil)
-            guard session.phase == .review else {
-                releaseVoice()
-                return
-            }
-            voiceHeld = false
-            let review = ReviewDock(session: session, video: video?.clipsAvailable == true,
-                                    resume: { [weak self] in self?.resume() },
-                                    discard: { [weak self] in self?.teardown() },
-                                    captureClean: { [weak self] in self?.captureClean() },
-                                    saveVideo: { [weak self] in self?.saveVideo() },
-                                    copyCapture: { [weak self] in self?.copyReview() },
-                                    retryVoice: { [weak self] in self?.retryNotes() })
-            review.setVideoExporting(videoExport != nil)
-            showNotes(in: review)
-            if copiedImages != nil {
-                review.showMessage("Copied")
-            } else if videoExport == nil, let videoExportMessage {
-                review.showMessage(videoExportMessage)
-            }
-            self.review = review
-            place(review.view, key: true)
-        } catch {
-            releaseVoice()
-            alert(error)
-        }
-    }
-
-    func holdVoice() {
-        voiceHeld = true
-        voice?.set(voiceMode)
-    }
-
-    func releaseVoice() {
-        voiceHeld = false
-        updateSession()
-    }
-
-    func captureClean() {
-        guard let session, !session.takingCleanShot else { return }
-        prepare?.cancel()
-        prepare = Task { [weak self, weak session] in
-            guard let self, let session else { return }
-            do {
-                let frame = try await capture.bounds(session.target)
-                try Task.checkCancellation()
-                session.captureClean(at: frame)
-            } catch is CancellationError {
-            } catch {
-                if !Task.isCancelled {
-                    review?.showMessage(error.localizedDescription)
-                    if let review { place(review.view) }
-                }
-            }
-        }
-    }
-
-    func resume() {
-        guard let session, let recording, pendingCopy == nil else { return }
-        prepare?.cancel()
-        review = nil
-        voiceHeld = false
-        session.resume()
-        overlay?.panel.orderFrontRegardless()
-        place(recording.view, key: true)
-        startVideo()
-    }
-
-    func copyCapture() {
-        guard let session, session.phase == .recording || session.phase == .paused,
-              videoExport == nil, dock.attachedSheet == nil, pendingCopy == nil else { return }
-        copyNotice = nil
-        holdVoice()
-        if session.afterCurrentGesture({ [weak self, weak session] committed in
-            guard let self, let session, self.session === session else { return }
-            self.voiceHeld = false
-            if committed { self.copyCapture() }
-            if !self.voiceHeld { self.updateSession() }
-        }) {
-            return
-        }
-        if let voice, voice.isPending {
-            pendingCopy = Task { [weak self, weak session, weak voice] in
-                await voice?.settled()
-                guard !Task.isCancelled, let self, let session, self.session === session else { return }
-                self.pendingCopy = nil
-                self.copyCapture()
-            }
-            voiceHeld = false
-            updateSession()
-            return
-        }
-        if transformNotes() {
-            pendingCopy = Task { [weak self, weak session] in
-                await self?.transformer.settled()
-                guard !Task.isCancelled, let self, let session, self.session === session else { return }
-                self.pendingCopy = nil
-                self.copyCapture()
-            }
-            voiceHeld = false
-            updateSession()
-            return
-        }
-        if transformFailure != nil {
-            showReview()
-            return
-        }
-        do {
-            let result = try session.markedExport()
-            let keepsOpen = video?.hasUnsavedRecording == true || voice?.failure != nil
-            if keepsOpen, result.isEmpty {
-                showReview()
-                return
-            }
-            guard !result.isEmpty else {
-                if voice != nil { copyNotice = "No speech heard" }
-                releaseVoice()
-                return
-            }
-            guard result.copy(to: pasteboard()) else {
-                releaseVoice()
-                alert("Could not copy the capture.")
-                return
-            }
-            if keepsOpen {
-                showReview(copiedImages: result.images)
-            } else {
-                teardown()
-                showCopyConfirmation()
-            }
-        } catch {
-            releaseVoice()
-            alert(error)
-        }
-    }
-
-    func copyReview() {
-        guard let session, session.phase == .review, let review, pendingCopy == nil else { return }
-        if let voice, voice.isPending {
-            review.showMessage("Transcribing…")
-            place(review.view)
-            pendingCopy = Task { [weak self, weak session, weak voice] in
-                await voice?.settled()
-                guard !Task.isCancelled, let self, let session, self.session === session else { return }
-                self.pendingCopy = nil
-                self.copyReview()
-            }
-            return
-        }
-        if transformNotes() {
-            review.showMessage("Transforming…")
-            place(review.view)
-            pendingCopy = Task { [weak self, weak session] in
-                await self?.transformer.settled()
-                guard !Task.isCancelled, let self, let session, self.session === session else { return }
-                self.pendingCopy = nil
-                if self.transformFailure == nil {
-                    self.copyReview()
-                } else {
-                    self.review?.showMessage(nil)
-                    self.updateSession()
-                }
-            }
-            return
-        }
-        let copied = session.export.copy(to: pasteboard())
-        review.showMessage(copied ? "Copied" : "Could not copy the capture.")
-        place(review.view)
-    }
-
-    var voiceMode: VoiceRecorder.Mode {
-        guard let session, pendingCopy == nil else { return .stopped }
-        switch session.phase {
-        case .recording: return voiceHeld ? .paused : .recording
-        case .paused: return .paused
-        case .review, .closed: return .stopped
-        }
-    }
-
-    var dockNotice: String? {
-        if pendingCopy != nil { return notesOutcome == .running ? "Transforming…" : "Transcribing…" }
-        return voiceNotice ?? voice?.failure ?? copyNotice ?? voice?.notice
-    }
-
-    var dockNoticeKind: NoticePill.Kind {
-        if pendingCopy != nil { return .busy }
-        if voiceNotice != nil || voice?.failure != nil { return .alert }
-        if copyNotice != nil { return .info }
-        return voice?.disabled == true ? .alert : .info
-    }
-
-    func showCopyConfirmation() {
-        let confirmation = NoticePill()
-        confirmation.show("Copied", kind: .done)
-        dock.allowsKey = false
-        dock.ignoresMouseEvents = true
-        place(confirmation)
-        presentDock(dock, false)
-        copyConfirmation = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            self?.dismissCopyConfirmation()
-        }
-    }
-
-    func dismissCopyConfirmation() {
-        guard let copyConfirmation else { return }
-        copyConfirmation.cancel()
-        self.copyConfirmation = nil
-        dock.orderOut(nil)
-        dock.contentView = nil
-        dock.ignoresMouseEvents = false
-        dock.allowsKey = true
-    }
-
-    func startVideo() {
-        guard let video, let session, session.phase == .recording else { return }
-        videoJob?.cancel()
-        videoJob = Task { [weak self, weak session] in
-            guard let self, let session else { return }
-            do {
-                try Task.checkCancellation()
-                let request = try await capture.resolve(session.target)
-                try Task.checkCancellation()
-                guard session.phase == .recording else { return }
-                try await video.start(request)
-                updateSession()
-            } catch is CancellationError {
-            } catch {
-                if !Task.isCancelled { alert(error) }
-            }
-        }
-    }
-
-    func pauseVideo() {
-        videoJob?.cancel()
-        videoJob = nil
-        video?.pause()
-    }
-
-    func saveVideo() {
-        guard let video, video.clipsAvailable, let session, videoExport == nil,
-              dock.attachedSheet == nil else { return }
-        if session.phase == .recording {
-            session.togglePause()
-            pauseVideo()
-        }
-        let save = NSSavePanel()
-        save.allowedContentTypes = [.quickTimeMovie]
-        save.nameFieldStringValue = "Annotation.mov"
-        save.beginSheetModal(for: dock) { [weak self, weak session] response in
-            guard response == .OK, let self, let session, self.session === session,
-                  let destination = save.url else { return }
-            exportVideo { try await video.save(to: destination) }
-        }
-    }
-
-    func exportVideo(save: @escaping () async throws -> Void) {
-        guard let session, videoExport == nil else { return }
-        if let review {
-            review.setVideoExporting(true)
-            place(review.view)
-        }
-        videoExport = Task { [weak self, weak session] in
-            let message: String
-            let failed: Bool
-            do {
-                try await save()
-                message = "Video saved"
-                failed = false
-            } catch is CancellationError {
-                message = "Video save cancelled."
-                failed = true
-            } catch {
-                message = error.localizedDescription
-                failed = true
-            }
-            guard !Task.isCancelled, let self, let session, self.session === session else { return }
-            videoExport = nil
-            videoExportMessage = message
-            updateSession()
-            if let review = self.review {
-                review.setVideoExporting(false)
-                review.showMessage(message)
-                place(review.view)
-            } else if failed, dock.isVisible {
-                alert(message)
-            }
-        }
-        updateSession()
-    }
-
-    func drawingFrame(_ session: CaptureSession) throws -> CGRect {
-        if case .window = session.target { return try capture.currentFrame(session.target) }
-        return session.frame
-    }
-
-    func validateGesture() -> Bool {
-        guard let session else { return false }
-        do {
-            guard try drawingFrame(session) == session.frame else { throw CaptureIssue.targetMoved }
-            return true
-        } catch {
-            session.releasePointer()
-            alert(error)
-            return false
-        }
-    }
-
-    func followWindow() {
-        guard let session, case .window = session.target else { return }
-        watchWindow = Task { [weak self, weak session] in
-            while !Task.isCancelled {
-                guard let self, let session else { return }
-                if session.phase == .recording || session.phase == .paused {
-                    do {
-                        let frame = try capture.currentFrame(session.target)
-                        if frame != session.frame {
-                            let interrupted = session.capturesPointer || session.savingMark
-                            session.releasePointer()
-                            session.updateFrame(frame)
-                            overlay?.update(session)
-                            if interrupted { alert(CaptureIssue.targetMoved) }
-                        }
-                        if overlay?.panel.isVisible == false { overlay?.panel.orderFrontRegardless() }
-                    } catch {
-                        let wasVisible = overlay?.panel.isVisible == true
-                        overlay?.panel.orderOut(nil)
-                        if wasVisible {
-                            if session.phase == .recording { session.togglePause() }
-                            pauseVideo()
-                            alert(error)
-                        }
-                    }
-                }
-                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            }
-        }
-    }
-
-    @objc func screensChanged() {
-        if dock.isVisible {
-            let available = DisplayArea.available
-            anchor = available.first { $0.id == anchor?.id } ?? available.first
-        }
-        if let session, session.phase == .recording {
-            session.togglePause()
-            pauseVideo()
-        }
-        if picker != nil {
-            resetPickerSelection()
-            pickerNeedsSelection = true
-            updatePicker()
-        }
-    }
 
     func place(_ content: NSView, key: Bool = false) {
         guard let anchor else { return }
@@ -714,12 +167,13 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
 
     func key(_ event: NSEvent) -> Bool {
         let bare = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        let code = KeyCombo.code(event)
         if picker != nil, session == nil {
             if event.keyCode == UInt16(kVK_Escape) {
                 if !event.isARepeat { teardown() }
                 return true
             }
-            if bare, KeyCombo.code(event) == UInt16(kVK_Return) {
+            if bare, code == UInt16(kVK_Return) {
                 if !event.isARepeat { startCapture() }
                 return true
             }
@@ -728,33 +182,68 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
             quit()
             return true
         }
-        guard let session, let command = shortcuts.command(for: event) else { return false }
-        if command == .disarm {
-            if let editor = dock.firstResponder as? NSTextView, editor.isEditable { return false }
-            if event.isARepeat { return true }
-            if session.capturesPointer {
-                session.releasePointer()
-            } else if session.phase == .review {
-                resume()
-            } else {
-                showReview()
+        if landing != nil, review == nil {
+            if bare, code == UInt16(kVK_Escape) {
+                dismissLanding()
+                return true
+            }
+            return false
+        }
+        guard let session else { return false }
+        if session.phase == .review { return reviewKey(event, bare: bare) }
+        if bare, event.keyCode == UInt16(kVK_Space), session.phase == .recording {
+            if !event.isARepeat {
+                spaceHeld = true
+                session.borrow(true)
             }
             return true
         }
-        guard session.phase != .review else { return false }
+        guard let command = shortcuts.command(for: event) else { return false }
         switch command {
+        case .disarm:
+            if !event.isARepeat { cancelRequested() }
         case .copy:
-            if !event.isARepeat { copyCapture() }
-            return true
+            if !event.isARepeat {
+                if askingDiscard { askingDiscard = false; updateSession() } else { finish() }
+            }
+        case .pause:
+            if !event.isARepeat { handle(.pause) }
         case .undo, .redo:
             guard !session.savingMark else { return false }
             handle(command == .undo ? .undo : .redo)
-            return true
+        case .pointer:
+            handle(.tool(nil))
         default:
-            guard let tool = command.tool else { return false }
+            guard let tool = command.tool, tool != .laser || video != nil else { return false }
             handle(.tool(tool))
+        }
+        return true
+    }
+
+    func keyUp(_ event: NSEvent) -> Bool {
+        guard event.keyCode == UInt16(kVK_Space), spaceHeld else { return false }
+        endBorrowedPointer()
+        return true
+    }
+
+    func endBorrowedPointer() {
+        guard spaceHeld else { return }
+        spaceHeld = false
+        session?.borrow(false)
+    }
+
+    func reviewKey(_ event: NSEvent, bare: Bool) -> Bool {
+        let editing = (dock.firstResponder as? NSTextView)?.isEditable == true
+        if bare, event.keyCode == UInt16(kVK_Escape) {
+            if editing { return false }
+            if !event.isARepeat { closeReview() }
             return true
         }
+        if bare, KeyCombo.code(event) == UInt16(kVK_Return), !editing {
+            if !event.isARepeat { copyReview() }
+            return true
+        }
+        return false
     }
 
     func alert(_ error: any Error) { alert(error.localizedDescription) }
@@ -766,17 +255,33 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     }
 
     func teardown() {
-        dismissCopyConfirmation()
         prepare?.cancel()
         pendingCopy?.cancel()
         pendingCopy = nil
+        landingJob?.cancel()
+        landingJob = nil
+        resultTimer?.cancel()
+        resultTimer = nil
+        landing = nil
         voice?.changed = nil
+        voice?.levelChanged = nil
         voice?.close()
         voice = nil
         transformer.cancel()
         voiceNotice = nil
         voiceHeld = false
         copyNotice = nil
+        pickerNotice = nil
+        askingDiscard = false
+        cleared?.hide.cancel()
+        cleared = nil
+        sessionEvent = nil
+        finishFailed = false
+        spaceHeld = false
+        ticker?.cancel()
+        ticker = nil
+        recordedSeconds = .zero
+        stretchStart = nil
         watchWindow?.cancel()
         pauseVideo()
         videoExport?.cancel()
@@ -790,10 +295,15 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         session = nil
         selection?.orderOut(nil)
         selection = nil
+        selectionView = nil
         overlay?.panel.orderOut(nil)
         overlay = nil
+        dim?.hide()
+        dim = nil
         dock.orderOut(nil)
         dock.contentView = nil
+        dock.ignoresMouseEvents = false
+        dock.allowsKey = true
         picker = nil
         recording = nil
         review = nil
@@ -801,6 +311,8 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         pickerBusy = false
         pickerNeedsSelection = false
         reportedIssue = nil
+        openedByLink = false
+        updateStatusItem()
     }
 
     func monitorTermination() {

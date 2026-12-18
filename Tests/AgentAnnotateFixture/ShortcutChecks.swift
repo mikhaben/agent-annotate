@@ -61,9 +61,10 @@ extension AnnotateApp {
                               "Links names the current open shortcut")
         let session = try rig.session()
         let recording = app.attachVoiceFixture(session)
-        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen (P)"
-                              && (try VoiceCheck.button("Copy capture", in: recording.view).toolTip) == "Copy capture (Return)",
-                              "Dock tooltips show the current combinations")
+        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen · P"
+                              && (try VoiceCheck.button("Finish", in: recording.view).toolTip) == "Finish · Return"
+                              && (try VoiceCheck.button("Use the app", in: recording.view).toolTip) == "Use the app · V, or hold Space",
+                              "Dock tooltips name the tool and its current combination")
 
         var page = try ShortcutCheck.page(app)
         try VoiceCheck.expect(!page.restore.isEnabled, "Restore defaults is off while nothing changed")
@@ -109,7 +110,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(app.shortcuts.command(for: try ShortcutCheck.event(1, "ф")) == nil
                               && app.shortcuts.command(for: try ShortcutCheck.event(0, "ф")) == .pen,
                               "A non-Latin layout falls back to the physical key")
-        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen (A)"
+        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen · A"
                               && (try VoiceCheck.button("Arrow", in: recording.view).toolTip) == "Arrow",
                               "Dock tooltips follow changes")
 
@@ -169,7 +170,7 @@ extension AnnotateApp {
         custom.set(nil, for: .disarm)
         app.setShortcuts(custom)
         app.teardown()
-        let picker = PickerDock(select: { _ in }, toggleVideo: {}, toggleVoice: {}, begin: {}, cancel: {})
+        let picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
         app.picker = picker
         try VoiceCheck.expect(app.key(try VoiceCheck.enter()), "The picker keeps Return")
         try VoiceCheck.expect(app.key(try VoiceCheck.escape()) && app.picker == nil, "The picker keeps Escape")

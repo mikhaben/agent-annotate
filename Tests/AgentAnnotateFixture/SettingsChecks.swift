@@ -151,36 +151,35 @@ extension AnnotateApp {
         let rig = try VoiceRig(takes: [(speech(0.5, frequency: 0.1), 1_000)], replies: [.text("Through Groq.")], key: nil)
         defer { rig.finish() }
         let app = rig.app(voice: false)
-        var page = try SettingsCheck.voice(app)
+        var page = try SettingsCheck.general(app)
         try VoiceCheck.expect(SettingsCheck.shows("Voice needs a provider key.", in: page.view)
-                              && SettingsCheck.hidden(page.provider), "Voice without a key must ask for one")
+                              && SettingsCheck.hidden(page.provider), "General without a key must say Voice needs one")
         try SettingsCheck.press("Open Providers", in: page.view)
         try VoiceCheck.expect(app.settings?.section == .providers, "Open Providers must show Providers")
         try await SettingsCheck.saveKey("sk-openai-key", for: .openai, in: app)
         try await SettingsCheck.saveKey("gsk_groq-key", for: .groq, in: app)
-        page = try SettingsCheck.voice(app)
+        page = try SettingsCheck.general(app)
         try VoiceCheck.expect(app.voiceChoice == .standard && page.provider.selection == "openai"
-                              && page.model.shownLabel == "GPT Transcribe · $0.27/hr",
+                              && page.model.shownLabel == "GPT Transcribe · $0.27/hr"
+                              && !SettingsCheck.shows("Voice needs a provider key.", in: page.view),
                               "The default voice choice stays OpenAI with gpt-transcribe")
         try VoiceCheck.expect(page.provider.options.map(\.label) == ["Groq", "OpenAI"], "Provider lists only providers with a saved key")
-        try SettingsCheck.press("Voice for new captures", in: page.view)
-        try VoiceCheck.expect(app.wantsVoice && page.voice.isOn, "The Voice switch turns Voice on")
+        app.setVoice(true)
         page.provider.choose("groq")
         try VoiceCheck.expect(page.model.options.map(\.value) == ["whisper-large-v3-turbo", "whisper-large-v3"],
                               "Model lists the chosen provider's catalog")
         page.model.choose("whisper-large-v3")
         try VoiceCheck.expect(rig.app(voice: true).voiceChoice == VoiceChoice(provider: .groq, model: "whisper-large-v3"),
                               "The voice choice must be remembered")
-        try VoiceCheck.expect(page.microphoneHidden, "Microphone shows nothing while access is allowed")
+        try VoiceCheck.expect(page.microphone.open.isHidden && SettingsCheck.shows("Allowed", in: page.microphone.row),
+                              "Microphone shows Allowed and no button while access is allowed")
         rig.microphoneDenied = true
         app.settings?.refresh()
-        try VoiceCheck.expect(!page.microphoneHidden, "Microphone must show a row when access is denied")
-        try SettingsCheck.press("Open System Settings", in: page.view)
+        try VoiceCheck.expect(!page.microphone.open.isHidden && SettingsCheck.shows("Not allowed", in: page.microphone.row),
+                              "Microphone must say Not allowed when access is denied")
+        page.microphone.open.press()
         try VoiceCheck.expect(rig.opened.last?.absoluteString.contains("Privacy_Microphone") == true,
                               "Open System Settings must open the Microphone pane")
-        try SettingsCheck.press("Voice for new captures", in: page.view)
-        try VoiceCheck.expect(!app.wantsVoice && !page.microphoneHidden, "Microphone shows whenever access is denied, Voice on or off")
-        try SettingsCheck.press("Voice for new captures", in: page.view)
         app.settings?.window.close()
 
         let session = try rig.session()
@@ -205,7 +204,7 @@ extension AnnotateApp {
                               "The first voice key becomes the choice and a later key does not take it over")
         try SettingsCheck.press("Remove Groq", in: try SettingsCheck.providers(app).view)
         try VoiceCheck.expect(app.voiceChoice.provider == .groq, "Removing the chosen provider's key must not switch provider")
-        let page = try SettingsCheck.voice(app)
+        let page = try SettingsCheck.general(app)
         try VoiceCheck.expect(page.provider.shownLabel == "Groq · no key" && !SettingsCheck.hidden(page.provider)
                               && page.provider.options.map(\.label) == ["OpenAI"],
                               "Voice must show the chosen provider as missing its key, got \(page.provider.shownLabel)")
@@ -226,18 +225,37 @@ extension AnnotateApp {
         let rig = try VoiceRig()
         defer { rig.finish() }
         let app = rig.app(voice: false)
-        let general = try SettingsCheck.open(app, .general)
-        try VoiceCheck.expect(app.wantsVideo == false, "Video for new captures starts off")
-        try SettingsCheck.press("Video for new captures", in: general)
-        try VoiceCheck.expect(app.wantsVideo && rig.defaults.bool(forKey: AnnotateApp.videoDefaultsKey),
-                              "The Settings video switch must turn the remembered default on")
-        app.setVideo(false)
-        let switchControl = try SettingsCheck.control("Video for new captures", in: general, as: SwitchControl.self)
-        try VoiceCheck.expect(switchControl.isOn == false, "The picker's Video toggle must update the Settings switch")
+        let page = try SettingsCheck.general(app)
+        let general = page.view
+        try VoiceCheck.expect(SettingsSection.allCases.map(\.title) == ["General", "Providers", "Transformations", "Shortcuts", "Links"],
+                              "Voice settings live in General, so the sidebar has no Voice section")
+        try VoiceCheck.expect(page.whenFinished.selection == "copy" && app.finishDestination == .copy
+                              && SettingsCheck.hidden(page.accessibility.row),
+                              "When finished starts at Copy to clipboard and hides Accessibility")
+        page.whenFinished.choose("paste")
+        try VoiceCheck.expect(app.finishDestination == .paste && !SettingsCheck.hidden(page.accessibility.row)
+                              && SettingsCheck.shows("Not allowed", in: page.accessibility.row),
+                              "Choosing paste back must show the Accessibility permission row")
+        page.accessibility.open.press()
+        try VoiceCheck.expect(rig.opened.last?.absoluteString.contains("Privacy_Accessibility") == true,
+                              "Accessibility's button must open its pane")
+        rig.accessibility = true
+        app.settings?.refresh()
+        try VoiceCheck.expect(SettingsCheck.shows("Allowed", in: page.accessibility.row) && page.accessibility.open.isHidden,
+                              "A trusted app shows Accessibility Allowed")
+        page.whenFinished.choose("copy")
+        try VoiceCheck.expect(page.dim.isOn && app.dimsOutside, "Dim outside the capture starts on")
+        try SettingsCheck.press("Dim outside the capture", in: general)
+        try VoiceCheck.expect(!app.dimsOutside && rig.defaults.object(forKey: AnnotateApp.dimDefaultsKey) as? Bool == false,
+                              "The dim switch must be remembered")
+        try VoiceCheck.expect(page.keep.selection == "30" && page.keep.options.map(\.label) == ["7 days", "30 days"],
+                              "Keep sessions offers 7 or 30 days and starts at 30")
+        page.keep.choose("7")
+        try VoiceCheck.expect(rig.defaults.integer(forKey: AnnotateApp.retentionDefaultsKey) == 7,
+                              "Keep sessions must store the days History reads")
         app.setVideo(true)
         app.teardown()
-        try VoiceCheck.expect(app.wantsVideo, "Closing a capture must keep the remembered video default")
-        try VoiceCheck.expect(rig.app(voice: false).wantsVideo, "A new launch must start with the remembered video default")
+        try VoiceCheck.expect(rig.app(voice: false).wantsVideo, "A new launch must start with the remembered video mode")
 
         try VoiceCheck.expect(SettingsCheck.shows("Allowed", in: general), "Screen Recording must show Allowed")
         try VoiceCheck.expect((try? SettingsCheck.control("Open System Settings", in: general)) == nil,
@@ -294,38 +312,66 @@ extension AnnotateApp {
 
     private static func exportDockStates(_ directory: String) async throws {
         let frame = CGRect(x: 0, y: 0, width: 1120, height: 650)
-        let session = CaptureSession(target: .display(1, region: nil), frame: frame) { _ in throw CaptureIssue.noImage }
-        _ = session.marks.add(scene: 1, tool: .arrow, points: [CGPoint(x: 10, y: 10)])
-        _ = session.marks.add(scene: 1, tool: .pin, points: [CGPoint(x: 70, y: 30)])
-        let states: [(String, String?, NoticePill.Kind)] = [
-            ("recording", nil, .info),
-            ("transcribing", "Transcribing…", .busy),
-            ("transforming", "Transforming…", .busy),
-            ("failed", "Transcription failed: the network connection was lost.", .alert),
-            ("microphone-denied", "Voice is off: microphone access is denied.", .alert),
-        ]
-        for (name, notice, kind) in states {
-            let dock = RecordingDock { _ in }
-            dock.update(session, notice: notice, kind: kind)
-            try place(dock.view, in: frame, to: directory + "/dock-\(name).png")
-        }
-        let copied = NoticePill()
-        copied.show("Copied", kind: .done)
-        try place(copied, in: frame, to: directory + "/dock-copied.png")
-        let picker = PickerDock(select: { _ in }, toggleVideo: {}, toggleVoice: {}, begin: {}, cancel: {})
-        picker.update(mode: .window, hasTarget: true, recordsVideo: false, recordsVoice: true, busy: false,
-                      needsSelection: false)
-        try place(picker.view, in: frame, to: directory + "/dock-picker.png")
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }
-        let shots = try rig.session()
-        try await VoiceCheck.mark(shots)
-        try shots.review()
-        let review = ReviewDock(session: shots, video: false, resume: {}, discard: {}, captureClean: {},
-                                saveVideo: {}, copyCapture: {}, retryVoice: {})
-        review.setVoice(notes: "Spoken notes:\nFix the header.", transcribing: false,
-                        failure: "Transcription failed: the network connection was lost.", retry: true)
+        let session = try rig.session()
+        try await VoiceCheck.mark(session)
+        try await VoiceCheck.mark(session)
+        let action = { (title: String, style: NoticeAction.Style) in NoticeAction(title: title, style: style) {} }
+        let states: [(String, Bool, DockState)] = [
+            ("recording", false, DockState(voice: true, level: 0.08)),
+            ("video", true, DockState(video: true, videoSeconds: 83, voice: true, level: 0.02)),
+            ("paused", false, DockState(notice: Notice(text: "Paused", kind: .paused))),
+            ("eraser", false, DockState(notice: Notice(text: "", actions: [action("Clear marks on this screen", .danger)]))),
+            ("cleared", false, DockState(notice: Notice(text: "Cleared 2 marks", actions: [action("Undo", .plain)]))),
+            ("transcribing", false, DockState(voice: true, notice: Notice(text: "Transcribing…", kind: .busy), busy: true)),
+            ("voice-failed", false, DockState(voice: true, notice: Notice(
+                text: "Transcription failed. The network connection was lost.", detail: "The audio is kept.", kind: .alert,
+                actions: [action("Transcribe again", .primary), action("Copy without voice", .plain)]))),
+            ("discard", false, DockState(notice: Notice(text: "Discard 2 screenshots and the voice take?",
+                                                        actions: [action("Keep", .plain), action("Discard", .danger)]))),
+            ("window-closed", false, DockState(notice: Notice(text: "Notes closed.", detail: "The 2 screenshots so far are kept.",
+                                                              kind: .alert, actions: [action("Capture the screen", .primary),
+                                                                                       action("Finish", .plain)]))),
+        ]
+        for (name, video, state) in states {
+            let dock = RecordingDock(video: video) { _ in }
+            dock.update(session, state: state)
+            try place(dock.view, in: frame, to: directory + "/dock-\(name).png")
+        }
+        let results: [(String, Notice)] = [
+            ("copied", Notice(text: "Copied 2 screenshots and notes", kind: .done,
+                              actions: [action("Review", .plain), action("History", .plain)], close: {})),
+            ("pasted", Notice(text: "Pasted 2 screenshots and notes into Notes", kind: .done,
+                              actions: [action("Review", .plain), action("History", .plain)], close: {})),
+            ("no-accessibility", Notice(text: "Copied 2 screenshots and notes", detail: "Paste back needs Accessibility.",
+                                        kind: .alert, actions: [action("Allow paste back", .plain), action("Review", .plain),
+                                                                action("History", .plain)], close: {})),
+            ("not-saved", Notice(text: "Copied 1 screenshot", detail: "Not saved to History: the disk is full.", kind: .alert,
+                                 actions: [action("Retry save", .primary), action("Save video…", .plain),
+                                           action("Discard", .danger), action("Review", .plain)])),
+        ]
+        for (name, notice) in results {
+            let pill = NoticePill()
+            pill.show(notice)
+            try place(pill, in: frame, to: directory + "/dock-result-\(name).png")
+        }
+        let picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
+        picker.update(mode: .window, hasTarget: true, recordsVideo: false, recordsVoice: true, voiceAvailable: true,
+                      busy: false, notice: nil)
+        try place(picker.view, in: frame, to: directory + "/dock-picker.png")
+        let refused = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
+        refused.update(mode: .screen, hasTarget: true, recordsVideo: true, recordsVoice: false, voiceAvailable: true, busy: false,
+                       notice: Notice(text: "OpenAI refused the key: 401.", detail: "Voice is off.", kind: .alert,
+                                      actions: [action("Open Providers", .primary)], close: {}))
+        try place(refused.view, in: frame, to: directory + "/dock-picker-voice-error.png")
+        try session.review()
+        let review = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
+        review.setVoice(notes: "Spoken notes:\nFix the header.\n[2] And the footer.", transcribing: false, failure: nil,
+                        retry: false)
         try place(review.view, in: frame, to: directory + "/dock-review.png")
+        review.askDiscard("Discard 2 screenshots?") {}
+        try place(review.view, in: frame, to: directory + "/dock-review-discard.png")
     }
 
     private static func checkDockAccent() throws {
@@ -365,9 +411,9 @@ extension SettingsCheck {
         return page
     }
 
-    static func voice(_ app: AnnotateApp) throws -> VoicePage {
-        _ = try open(app, .voice)
-        guard let page = app.settings?.page as? VoicePage else { throw VoiceFailure(message: "Voice did not open") }
+    static func general(_ app: AnnotateApp) throws -> GeneralPage {
+        _ = try open(app, .general)
+        guard let page = app.settings?.page as? GeneralPage else { throw VoiceFailure(message: "General did not open") }
         return page
     }
 

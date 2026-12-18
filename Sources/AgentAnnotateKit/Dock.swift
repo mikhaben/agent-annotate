@@ -11,6 +11,8 @@ class DockButton: NSButton {
     var symbol: String? { didSet { needsDisplay = true } }
     var caption: String? { didSet { needsDisplay = true } }
     var badge: Int = 0 { didSet { needsDisplay = true } }
+    var danger = false { didSet { needsDisplay = true } }
+    var compact = false { didSet { invalidateIntrinsicContentSize() } }
     var selected = false {
         didSet {
             setAccessibilityValue(selected ? 1 : 0)
@@ -45,8 +47,9 @@ class DockButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         let size = (caption ?? "").size(withAttributes: [.font: captionFont])
-        return NSSize(width: caption == nil ? 37 : ceil(size.width) + 26 + (symbol == nil ? 0 : 25),
-                      height: 37)
+        let height: CGFloat = compact ? 30 : 37
+        return NSSize(width: caption == nil ? height : ceil(size.width) + (compact ? 22 : 26) + (symbol == nil ? 0 : 25),
+                      height: height)
     }
 
     override func updateTrackingAreas() {
@@ -60,9 +63,10 @@ class DockButton: NSButton {
     override func mouseExited(with event: NSEvent) { hover = false; needsDisplay = true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let tint = prominent ? Theme.onAccent : selected ? Theme.accent : DockTheme.white
+        let tint = prominent ? Theme.onAccent : danger ? Theme.attentionInk : selected ? Theme.accent : DockTheme.white
+        let resting = compact && !prominent ? Theme.tile : NSColor.clear
         let background = prominent ? Theme.accent : selected ? Theme.dockOn
-            : hover && isEnabled ? DockTheme.outline : .clear
+            : hover && isEnabled ? (danger ? Theme.attentionFill : DockTheme.outline) : resting
         background.withAlphaComponent(isEnabled ? background.alphaComponent : background.alphaComponent * 0.35).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
 
@@ -147,93 +151,10 @@ func divider() -> NSView {
     return spacer
 }
 
-enum DockAction {
-    case tool(InkTool)
-    case undo, redo, clear, review, pause, finish, cancel
-}
-
-@MainActor
-final class RecordingDock {
-    let view: NSView
-    private let tools: [ToolbarButton]
-    private let undo: ToolbarButton
-    private let redo: ToolbarButton
-    private let clear: ToolbarButton
-    private let review: ToolbarButton
-    private let pause: ToolbarButton
-    private let finish: ToolbarButton
-    private let badge = BadgeView()
-    private let notice = NoticePill()
-
-    init(action: @escaping (DockAction) -> Void) {
-        tools = InkTool.allCases.map { tool in
-            ToolbarButton(tool.name, glyph: tool.glyph) { action(.tool(tool)) }
-        }
-        undo = ToolbarButton("Undo", glyph: .undo) { action(.undo) }
-        redo = ToolbarButton("Redo", glyph: .redo) { action(.redo) }
-        clear = ToolbarButton("Clear marks", glyph: .trash) { action(.clear) }
-        review = ToolbarButton("Review captures", glyph: .captures) { action(.review) }
-        pause = ToolbarButton("Pause", glyph: .pause) { action(.pause) }
-        finish = ToolbarButton("Copy capture", glyph: .check, go: true) { action(.finish) }
-        let cancel = ToolbarButton("Cancel", glyph: .cross) { action(.cancel) }
-        let buttons = horizontal(tools + [toolbarDivider(), undo, redo, clear, toolbarDivider(), review]
-                                 + [toolbarDivider(), pause, cancel, finish])
-        let toolbar = Frost(buttons, radius: Theme.toolbarRadius, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
-        toolbar.addSubview(badge)
-        NSLayoutConstraint.activate([
-            badge.topAnchor.constraint(equalTo: review.topAnchor, constant: -5),
-            badge.trailingAnchor.constraint(equalTo: review.trailingAnchor, constant: 5),
-        ])
-        let stack = NSStackView(views: [notice, toolbar])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.distribution = .fill
-        stack.spacing = 10
-        notice.widthAnchor.constraint(lessThanOrEqualTo: toolbar.widthAnchor).isActive = true
-        view = stack
-    }
-
-    var noticeText: String? { notice.text }
-    var noticeKind: NoticePill.Kind { notice.kind }
-
-    func setShortcuts(_ shortcuts: Shortcuts) {
-        func tip(_ command: Command) -> String {
-            shortcuts.combo(command).map { "\(command.name) (\($0.label))" } ?? command.name
-        }
-        for (tool, button) in zip(InkTool.allCases, tools) {
-            if let command = Command.allCases.first(where: { $0.tool == tool }) { button.toolTip = tip(command) }
-        }
-        undo.toolTip = tip(.undo)
-        redo.toolTip = tip(.redo)
-        finish.toolTip = tip(.copy)
-    }
-
-    func update(_ session: CaptureSession, savingVideo: Bool = false, notice: String? = nil,
-                kind: NoticePill.Kind = .info, voice: Bool = false) {
-        self.notice.show(notice, kind: kind)
-        let recording = session.phase == .recording
-        for (index, button) in tools.enumerated() {
-            button.selected = session.tool?.rawValue == index
-            button.isEnabled = recording && !session.savingMark
-            button.needsDisplay = true
-        }
-        undo.isEnabled = session.marks.canUndo && !session.savingMark
-        redo.isEnabled = session.marks.canRedo && !session.savingMark
-        clear.isEnabled = session.marks.count > 0 && !session.savingMark
-        badge.count = session.marks.count
-        review.isEnabled = !session.savingMark
-        review.needsDisplay = true
-        finish.isEnabled = !savingVideo && (session.marks.count > 0 || session.savingMark || !session.text.isEmpty || voice)
-        pause.glyph = recording ? .pause : .play
-        pause.selected = !recording
-        pause.setAccessibilityLabel(recording ? "Pause" : "Resume recording")
-        pause.toolTip = recording ? "Pause" : "Resume recording"
-        for button in [undo, redo, clear, finish] { button.needsDisplay = true }
-    }
-}
-
 final class OverlayPanel: NSPanel {
     var shortcut: ((NSEvent) -> Bool)?
+    var keyUp: ((NSEvent) -> Bool)?
+    var becameKey: (() -> Void)?
     var allowsKey = true
 
     init(frame: CGRect = .zero) {
@@ -253,56 +174,16 @@ final class OverlayPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, shortcut?(event) == true { return }
+        if event.type == .keyUp, keyUp?(event) == true { return }
         super.sendEvent(event)
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        becameKey?()
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         shortcut?(event) == true || super.performKeyEquivalent(with: event)
-    }
-}
-
-final class InkView: NSView {
-    var marks: [InkMark] = []
-    var start: ((CGPoint) -> Void)?
-    var move: ((CGPoint) -> Void)?
-    var end: ((CGPoint) -> Void)?
-
-    override func draw(_ dirtyRect: NSRect) {
-        if let context = NSGraphicsContext.current?.cgContext { InkDrawing.draw(marks, in: context) }
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
-    override func mouseDown(with event: NSEvent) { start?(convert(event.locationInWindow, from: nil)) }
-    override func mouseDragged(with event: NSEvent) { move?(convert(event.locationInWindow, from: nil)) }
-    override func mouseUp(with event: NSEvent) { end?(convert(event.locationInWindow, from: nil)) }
-}
-
-@MainActor
-final class DrawingOverlay {
-    let panel: OverlayPanel
-    let canvas: InkView
-
-    init(session: CaptureSession, validateStart: @escaping () -> Bool) {
-        panel = OverlayPanel(frame: session.frame)
-        panel.allowsKey = false
-        panel.level = .popUpMenu
-        panel.ignoresMouseEvents = true
-        canvas = InkView(frame: CGRect(origin: .zero, size: session.frame.size))
-        canvas.autoresizingMask = [.width, .height]
-        canvas.start = { [weak session] point in
-            if validateStart() { session?.begin(at: point) }
-        }
-        canvas.move = { [weak session] point in session?.drag(to: point) }
-        canvas.end = { [weak session] point in session?.end(at: point) }
-        panel.contentView = canvas
-    }
-
-    func update(_ session: CaptureSession) {
-        panel.ignoresMouseEvents = !session.capturesPointer
-        panel.backgroundColor = session.capturesPointer ? NSColor.black.withAlphaComponent(0.02) : .clear
-        if panel.frame != session.frame { panel.setFrame(session.frame, display: true) }
-        canvas.marks = session.visibleMarks
-        canvas.needsDisplay = true
     }
 }

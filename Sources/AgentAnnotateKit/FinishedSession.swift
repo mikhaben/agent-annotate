@@ -6,6 +6,7 @@ struct FinishedSession {
         let sampleRate: Double
         let transcript: String?
         let screenshot: Int?
+        var timing: TakeTiming = TakeTiming()
     }
 
     let startedAt: Date
@@ -19,11 +20,12 @@ struct FinishedSession {
     let voice: [VoiceTake]
     let voiceProvider: String?
     let voiceModel: String?
+    var notesShots: [NotesShot] = []
 }
 
 @MainActor
 protocol SessionArchive: AnyObject {
-    func save(_ session: FinishedSession) throws
+    func save(_ session: FinishedSession) async throws
 }
 
 struct SessionArchiveUnavailable: LocalizedError {
@@ -32,7 +34,7 @@ struct SessionArchiveUnavailable: LocalizedError {
 
 @MainActor
 final class UnavailableSessionArchive: SessionArchive {
-    func save(_ session: FinishedSession) throws {
+    func save(_ session: FinishedSession) async throws {
         throw SessionArchiveUnavailable()
     }
 }

@@ -7,13 +7,15 @@
 	<key>CFBundleExecutable</key>
 	<string>agent-annotate</string>
 	<key>CFBundleDisplayName</key>
-	<string>Agent Annotate</string>
+	<string>Annotate</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.mikeben.agent-annotate</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Agent Annotate</string>
+	<string>Annotate</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -36,7 +38,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Agent Annotate records your voice while Voice is on and sends it to the voice provider you chose in Settings for transcription.</string>
+	<string>Annotate records your voice while Voice is on and sends it to the voice provider you chose in Settings for transcription.</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>

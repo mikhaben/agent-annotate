@@ -13,13 +13,13 @@ enum CaptureIssue: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .permission:
-            "Allow Agent Annotate in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen it."
+            "Allow Annotate in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen it."
         case .targetLost:
             "The selected target is unavailable. Reopen it or cancel and select another target."
         case .targetMoved:
             "The window moved or resized during the mark. Select the tool and try again."
         case .ownWindows:
-            "Screen capture could not exclude the Agent Annotate controls. Try again."
+            "Screen capture could not exclude the Annotate controls. Try again."
         case .noImage:
             "The selected target did not return an image."
         case .noVideo:
@@ -33,17 +33,24 @@ enum CaptureTarget: Equatable {
     case window(CGWindowID, owner: pid_t)
 }
 
-struct DisplayArea {
+struct DisplayArea: Equatable {
     let id: CGDirectDisplayID
     let frame: CGRect
+    var name = "Display"
 
     @MainActor static var available: [Self] {
         NSScreen.screens.compactMap { screen in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
                 .uint32Value
             else { return nil }
-            return Self(id: id, frame: screen.frame)
+            return Self(id: id, frame: screen.frame, name: screen.localizedName)
         }
+    }
+
+    @MainActor static var fallback: Self? {
+        let displays = available
+        return displays.first { CGDisplayIsBuiltin($0.id) != 0 } ?? displays.first { $0.id == CGMainDisplayID() }
+            ?? displays.first
     }
 }
 
@@ -86,10 +93,12 @@ struct CapturedFrame {
     let captured: UInt64
 }
 
-struct WindowChoice {
+struct WindowChoice: Equatable {
     let id: CGWindowID
     let owner: pid_t
     let frame: CGRect
+    var app = ""
+    var bundle: String?
 }
 
 @MainActor
@@ -105,7 +114,8 @@ struct NativeCapture {
                   let app = window.owningApplication, !isAnnotate(app),
                   window.frame.width > 0, window.frame.height > 0
             else { return nil }
-            return WindowChoice(id: id, owner: app.processID, frame: appKitFrame(window.frame))
+            return WindowChoice(id: id, owner: app.processID, frame: appKitFrame(window.frame), app: app.applicationName,
+                                bundle: app.bundleIdentifier)
         }
     }
 
@@ -153,7 +163,7 @@ struct NativeCapture {
         }
     }
 
-    func resolve(_ target: CaptureTarget) async throws -> CaptureRequest {
+    func resolve(_ target: CaptureTarget, including overlay: CGWindowID? = nil) async throws -> CaptureRequest {
         let catalog = try await shareableContent()
         let filter: SCContentFilter
         let geometry: CaptureGeometry
@@ -163,9 +173,10 @@ struct NativeCapture {
                   let screen = DisplayArea.available.first(where: { $0.id == id })
             else { throw CaptureIssue.targetLost }
             let ownApps = catalog.applications.filter(isAnnotate)
-            let ownWindows = catalog.windows.filter { $0.owningApplication.map(isAnnotate) ?? false }
+            let shown = catalog.windows.filter { $0.windowID == overlay }
+            let ownWindows = catalog.windows.filter { ($0.owningApplication.map(isAnnotate) ?? false) && $0.windowID != overlay }
             if ownApps.contains(where: { $0.processID == getpid() }) {
-                filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+                filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: shown)
             } else {
                 let visibleIds = Set(NSApp.windows.filter(\.isVisible).compactMap {
                     CGWindowID(exactly: $0.windowNumber)
@@ -180,8 +191,16 @@ struct NativeCapture {
             guard let window = catalog.windows.first(where: {
                 $0.windowID == id && $0.isOnScreen && $0.owningApplication?.processID == owner
             }), let app = window.owningApplication, !isAnnotate(app) else { throw CaptureIssue.targetLost }
-            filter = SCContentFilter(desktopIndependentWindow: window)
-            geometry = try .window(frame: appKitFrame(window.frame), scale: CGFloat(filter.pointPixelScale))
+            let frame = appKitFrame(window.frame)
+            if let overlayWindow = catalog.windows.first(where: { $0.windowID == overlay }),
+               let screen = DisplayArea.available.first(where: { $0.frame.contains(frame) }),
+               let display = catalog.displays.first(where: { $0.displayID == screen.id }) {
+                filter = SCContentFilter(display: display, including: [window, overlayWindow])
+                geometry = try .display(frame: screen.frame, region: frame, scale: CGFloat(filter.pointPixelScale))
+            } else {
+                filter = SCContentFilter(desktopIndependentWindow: window)
+                geometry = try .window(frame: frame, scale: CGFloat(filter.pointPixelScale))
+            }
         }
 
         let config = SCStreamConfiguration()

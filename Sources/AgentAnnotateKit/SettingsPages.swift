@@ -3,34 +3,113 @@ import AppKit
 enum SystemSettings {
     static let screenRecording = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
     static let microphone = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+    static let accessibility = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+}
+
+@MainActor
+final class PermissionRow {
+    let row: SettingsRow
+    let status = StatusView("Allowed", good: true)
+    let open: TileButton
+
+    init(glyph: Glyph, title: String, url: URL?, app: AnnotateApp) {
+        open = TileButton("Open System Settings") { [weak app] in
+            if let url { app?.environment.openURL(url) }
+        }
+        row = SettingsRow(glyph: glyph, title: title, trailing: [status, open])
+    }
+
+    func show(_ allowed: Bool) {
+        status.set(allowed ? "Allowed" : "Not allowed", good: allowed)
+        open.isHidden = allowed
+    }
 }
 
 @MainActor
 final class GeneralPage: SettingsPage {
+    static let retentionChoices = [7, 30]
+
     let view: NSView
-    let video: SwitchControl
-    let screen = StatusView("Allowed", good: true)
-    let openSettings: TileButton
+    let whenFinished = Dropdown("When finished")
+    let dim: SwitchControl
+    let provider = Dropdown("Voice provider")
+    let model = Dropdown("Voice model")
+    let keep = Dropdown("Keep sessions")
+    let screen: PermissionRow
+    let microphone: PermissionRow
+    let accessibility: PermissionRow
+    private let needsKey: SettingsRow
+    private let voiceRows: [NSView]
     private unowned let app: AnnotateApp
 
     init(app: AnnotateApp) {
         self.app = app
-        video = SwitchControl("Video for new captures", isOn: app.wantsVideo) { [weak app] on in app?.setVideo(on) }
-        openSettings = TileButton("Open System Settings") { [weak app] in
-            if let url = SystemSettings.screenRecording { app?.environment.openURL(url) }
+        dim = SwitchControl("Dim outside the capture", isOn: app.dimsOutside) { [weak app] on in
+            app?.environment.defaults.set(on, forKey: AnnotateApp.dimDefaultsKey)
         }
-        view = page("General", [
-            group("Capture", [SettingsRow(glyph: .video, title: "Video for new captures", detail: "Saved without sound",
-                                          trailing: [video])]),
-            group("Permissions", [SettingsRow(glyph: .display, title: "Screen Recording", trailing: [screen, openSettings])]),
+        screen = PermissionRow(glyph: .display, title: "Screen Recording", url: SystemSettings.screenRecording, app: app)
+        microphone = PermissionRow(glyph: .mic, title: "Microphone", url: SystemSettings.microphone, app: app)
+        accessibility = PermissionRow(glyph: .accessibility, title: "Accessibility", url: SystemSettings.accessibility, app: app)
+        needsKey = SettingsRow(glyph: .key, title: "Voice needs a provider key.", trailing: [
+            TileButton("Open Providers", style: .primary) { [weak app] in app?.settings?.show(.providers) },
         ])
+        let providerRow = SettingsRow(glyph: .mic, title: "Provider", trailing: [provider])
+        let modelRow = SettingsRow(glyph: .sparkles, title: "Model", trailing: [model])
+        voiceRows = [providerRow, modelRow]
+        whenFinished.groups = [DropdownGroup(options: FinishDestination.allCases.map {
+            DropdownOption(value: $0.rawValue, label: $0.label)
+        })]
+        keep.groups = [DropdownGroup(options: Self.retentionChoices.map { DropdownOption(value: String($0), label: "\($0) days") })]
+        view = page("General", [
+            group("Capture", [
+                SettingsRow(glyph: .clipboardCheck, title: "When finished", trailing: [whenFinished]),
+                SettingsRow(glyph: .squareDashed, title: "Dim outside the capture", trailing: [dim]),
+            ]),
+            group("Voice", [needsKey, providerRow, modelRow]),
+            group("History", [SettingsRow(glyph: .folder, title: "Keep sessions", trailing: [keep])]),
+            group("Permissions", [screen.row, microphone.row, accessibility.row]),
+        ])
+        whenFinished.picked = { [weak self, weak app] value in
+            app?.environment.defaults.set(value, forKey: FinishDestination.defaultsKey)
+            self?.refresh()
+        }
+        keep.picked = { [weak app] value in
+            guard let days = Int(value) else { return }
+            app?.environment.defaults.set(days, forKey: AnnotateApp.retentionDefaultsKey)
+        }
+        provider.picked = { [weak app] value in
+            guard let app, let chosen = Provider(rawValue: value) else { return }
+            app.chooseVoice(VoiceChoice(provider: chosen, model: chosen.voiceModels.first?.id ?? ""))
+        }
+        model.picked = { [weak app] value in
+            guard let app else { return }
+            app.chooseVoice(VoiceChoice(provider: app.voiceChoice.provider, model: value))
+        }
+    }
+
+    var retentionDays: Int {
+        let stored = app.environment.defaults.integer(forKey: AnnotateApp.retentionDefaultsKey)
+        return Self.retentionChoices.contains(stored) ? stored : 30
     }
 
     func refresh() {
-        video.isOn = app.wantsVideo
-        let allowed = app.environment.screenAccess()
-        screen.set(allowed ? "Allowed" : "Not allowed", good: allowed)
-        openSettings.isHidden = allowed
+        let destination = app.finishDestination
+        whenFinished.selection = destination.rawValue
+        dim.isOn = app.dimsOutside
+        keep.selection = String(retentionDays)
+        let saved = app.keys.saved
+        let choice = app.voiceChoice
+        needsKey.isHidden = !saved.isEmpty
+        for row in voiceRows { row.isHidden = saved.isEmpty }
+        provider.placeholder = "\(choice.provider.name) · no key"
+        provider.groups = [DropdownGroup(options: saved.map { DropdownOption(value: $0.rawValue, label: $0.name) })]
+        provider.selection = choice.provider.rawValue
+        model.groups = [DropdownGroup(options: choice.provider.voiceModels.map { DropdownOption(value: $0.id, label: $0.label) })]
+        model.selection = choice.model
+        screen.show(app.environment.screenAccess())
+        microphone.show(!app.environment.microphoneDenied())
+        accessibility.row.isHidden = destination != .paste
+        accessibility.show(app.environment.accessibilityTrusted())
     }
 }
 

@@ -23,7 +23,6 @@ extension AnnotateApp {
     func makeSettingsPage(_ section: SettingsSection) -> any SettingsPage {
         switch section {
         case .general: GeneralPage(app: self)
-        case .voice: VoicePage(app: self)
         case .providers: ProvidersPage(app: self)
         case .transformations: TransformationsPage(app: self)
         case .shortcuts: ShortcutsPage(app: self)
@@ -79,7 +78,7 @@ extension AnnotateApp {
     }
 
     func startVoice() {
-        guard wantsVoice, voice == nil else { return }
+        guard wantsVoice, voiceAvailable, voice == nil else { return }
         do {
             let credential = try voiceCredential()
             guard credential.key != nil else {
@@ -91,26 +90,14 @@ extension AnnotateApp {
                 return try voiceCredential()
             }, services: environment.services)
             voice.changed = { [weak self] in self?.updateSession() }
+            voice.levelChanged = { [weak self] in
+                guard let self, let recording, let voice = self.voice else { return }
+                recording.setLevel(voice.level)
+            }
+            voice.refused = { [weak self] provider, status in self?.keys.reject(provider, status: status) }
             self.voice = voice
         } catch {
             voiceNotice = "Voice is off: \(error.localizedDescription)"
-        }
-    }
-
-    func toggleVoice() {
-        if wantsVoice {
-            setVoice(false)
-            return
-        }
-        do {
-            if try voiceCredential().key != nil {
-                setVoice(true)
-            } else {
-                pendingVoice = true
-                showSettings(.providers)
-            }
-        } catch {
-            alert(error)
         }
     }
 
@@ -130,7 +117,7 @@ extension AnnotateApp {
 
     func installStatusMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "pencil.tip", accessibilityDescription: "Agent Annotate")
+        item.button?.image = MenuBarIcon.image()
         item.button?.target = self
         item.button?.action = #selector(statusItemPressed)
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
@@ -201,8 +188,8 @@ extension AnnotateApp {
             edit.addItem(item)
         }
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Agent Annotate", action: nil, keyEquivalent: ""))
-        menu.items[0].submenu = NSMenu(title: "Agent Annotate")
+        menu.addItem(NSMenuItem(title: "Annotate", action: nil, keyEquivalent: ""))
+        menu.items[0].submenu = NSMenu(title: "Annotate")
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         editItem.submenu = edit
         menu.addItem(editItem)
@@ -211,7 +198,7 @@ extension AnnotateApp {
 
     func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
-        let show = NSMenuItem(title: "Agent Annotate…", action: #selector(openPicker), keyEquivalent: "")
+        let show = NSMenuItem(title: "Annotate…", action: #selector(openPicker as () -> Void), keyEquivalent: "")
         show.target = self
         menu.addItem(show)
         openItem = show
@@ -219,7 +206,7 @@ extension AnnotateApp {
         settings.target = self
         menu.addItem(settings)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Agent Annotate", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Annotate", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         return menu
