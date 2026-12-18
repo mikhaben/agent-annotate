@@ -15,7 +15,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 
 ## How a user gets there
 
-- Picker button `Voice` before `Start`; it remembers the choice. Without a saved key the picker shows no Voice control.
+- Picker button `Voice`; it remembers the choice. Without a saved key the picker shows no Voice control.
 - `Settings… ⌘,` → General: `Provider` and `Model` dropdowns, or "Voice needs a provider key." with `Open Providers`, and the Microphone permission row.
 - Recording toolbar `Voice` (**M** by default), `Pause` and `Resume recording`, and the notice above the toolbar.
 - Review shows `Spoken notes` as lines with their screenshot numbers and `Voice status`, with `Retry` only for a failed take that still holds audio.
@@ -25,10 +25,10 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L77): the one serial driver that starts, gates, stops and collects takes and runs transcription.
 - [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L14): turns an engine failure into the message and action the toolbar shows.
 - [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
-- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L64) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
-- [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L50): the toolbar button, the microphone prompt and the notices that leave Voice off.
+- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L65) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
+- [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L56): the toolbar button, the microphone prompt and the notices that leave Voice off.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
-- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L143): the failed-take notice and its actions.
+- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L145): the failed-take notice and its actions.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L51) and [plan](../../src/notes.rs#L33): the text format and the Rust rule that assigns timed words to screenshots.
 
 ## How to prove it

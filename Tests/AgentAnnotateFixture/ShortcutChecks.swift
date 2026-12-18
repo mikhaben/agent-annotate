@@ -46,6 +46,53 @@ extension AnnotateApp {
                               "An unreadable shortcut must fall back alone, keeping the other rows")
     }
 
+    private static func checkEverywhereShortcuts() throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let app = rig.app(voice: false)
+        let menu = app.makeStatusMenu()
+        app.applyShortcuts()
+        let page = try ShortcutCheck.page(app)
+        let added: [Command] = [.selectWindow, .selectRegion, .captureScreen]
+        try VoiceCheck.expect(Command.groups.first?.commands == [.open] + added && added.allSatisfy { app.shortcuts.combo($0) == nil }
+                              && Array(rig.hotKeys.live.keys) == [.open] && !app.shortcuts.isCustomized,
+                              "The three new capture actions start without a shortcut")
+        for (index, command) in added.enumerated() {
+            let row = try ShortcutCheck.row(page, command)
+            try VoiceCheck.expect(row.reset.isHidden && row.remove.isHidden, "\(command.name) has nothing to reset or remove yet")
+            page.start(command)
+            page.record(try ShortcutCheck.event(18 + index, "\(index + 1)"))
+            try VoiceCheck.expect(page.recording != nil, "\(command.name) must refuse a key without ⌘, ⌃ or ⌥")
+            page.record(try ShortcutCheck.event(18 + index, "\(index + 1)", [.control, .option]))
+            let combo = KeyCombo(code: UInt16(18 + index), key: "\(index + 1)", option: true, control: true)
+            let item = menu.items[index + 1]
+            try VoiceCheck.expect(rig.hotKeys.live[command] == combo && item.title == command.name && item.keyEquivalent == "\(index + 1)"
+                                  && item.keyEquivalentModifierMask == [.control, .option],
+                                  "\(command.name) must register and show its key in the menu")
+            try VoiceCheck.expect(row.reset.isHidden && !row.remove.isHidden, "\(command.name) must offer only removal")
+        }
+        page.start(.selectRegion)
+        page.record(try ShortcutCheck.event(18, "1", [.control, .option]))
+        try VoiceCheck.expect(page.recording?.note == "Already used by Select a window", "A conflict must name the other action")
+        page.take()
+        try VoiceCheck.expect(rig.hotKeys.live[.selectWindow] == nil && rig.hotKeys.live[.selectRegion]?.key == "1"
+                              && menu.items[1].keyEquivalent.isEmpty, "Reassign must move the combination")
+        rig.hotKeys.refused = [.selectRegion]
+        app.applyShortcuts()
+        try VoiceCheck.expect(app.failedHotKeys == [.selectRegion] && rig.hotKeys.live.keys.sorted { $0.rawValue < $1.rawValue } == [.captureScreen, .open]
+                              && menu.items[2].keyEquivalent.isEmpty && menu.items[2].toolTip != nil && menu.items[0].toolTip == nil
+                              && SettingsCheck.shows("macOS could not register this shortcut.", in: try ShortcutCheck.row(page, .selectRegion).view)
+                              && !SettingsCheck.shows("macOS could not register this shortcut.", in: try ShortcutCheck.row(page, .open).view),
+                              "A refused combination must fail alone, on its own row")
+        rig.hotKeys.refused = []
+        try ShortcutCheck.row(page, .selectRegion).remove.press()
+        try VoiceCheck.expect(rig.hotKeys.live[.selectRegion] == nil && app.shortcuts.combo(.selectRegion) == nil
+                              && !app.shortcuts.isChanged(.selectRegion), "Removing must unregister it")
+        let read = Shortcuts(defaults: rig.defaults)
+        try VoiceCheck.expect(read.combo(.captureScreen)?.key == "3" && read.combo(.selectWindow) == nil, "The new shortcuts are remembered")
+        app.settings?.window.close()
+    }
+
     static func checkShortcuts() async throws {
         try checkShortcutRows()
         let rig = try VoiceRig(key: nil)
@@ -99,6 +146,7 @@ extension AnnotateApp {
         page.view.layoutSubtreeIfNeeded()
         for command in Command.allCases {
             let row = try ShortcutCheck.row(page, command)
+            guard command.standard != nil else { continue }
             let gap = row.remove.frame.minX - row.field.frame.maxX
             try VoiceCheck.expect(row.reset.isHidden == (command != .open) && !row.remove.isHidden && gap >= 0 && gap <= 9,
                                   "\(command.name) must offer reset only when changed, with × next to the key, gap \(gap)")
@@ -167,7 +215,7 @@ extension AnnotateApp {
         rig.hotKeys.accepts = false
         app.applyShortcuts()
         page = try ShortcutCheck.page(app)
-        try VoiceCheck.expect(app.hotKeyFailed && SettingsCheck.shows("macOS could not register this shortcut.", in: page.view)
+        try VoiceCheck.expect(app.failedHotKeys == [.open] && SettingsCheck.shows("macOS could not register this shortcut.", in: page.view)
                               && menu.items[0].keyEquivalent.isEmpty && menu.items[0].toolTip != nil,
                               "A failed registration shows on its row and leaves the menu without a combination")
         try VoiceCheck.expect(SettingsCheck.shows("Opens the picker", in: try ShortcutCheck.links(app)),
@@ -176,15 +224,7 @@ extension AnnotateApp {
         app.applyShortcuts()
         app.settings?.window.close()
 
-        var custom = Shortcuts()
-        custom.set(KeyCombo(code: 40, key: "K"), for: .copy)
-        custom.set(nil, for: .disarm)
-        app.setShortcuts(custom)
-        app.teardown()
-        let picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
-        app.picker = picker
-        try VoiceCheck.expect(app.key(try VoiceCheck.enter()), "The picker keeps Return")
-        try VoiceCheck.expect(app.key(try VoiceCheck.escape()) && app.picker == nil, "The picker keeps Escape")
-        print("Shortcuts record, reserve, reassign, remove, reset, restore, register, fail visibly and keep picker keys passed")
+        try checkEverywhereShortcuts()
+        print("Shortcuts record, reserve, reassign, remove, reset, restore, register, fail visibly and cover the four global actions passed")
     }
 }

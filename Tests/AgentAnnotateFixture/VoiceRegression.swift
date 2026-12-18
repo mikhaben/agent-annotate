@@ -240,27 +240,28 @@ extension AnnotateApp {
         let app = rig.app(voice: false)
         try VoiceCheck.expect(!DisplayArea.available.isEmpty, "A display is required to exercise the offscreen picker")
         app.openPicker()
-        guard let picker = app.picker else { throw VoiceFailure(message: "The picker must open") }
-        try VoiceCheck.expect(picker.voice.isHidden && picker.noticeText == nil,
+        try VoiceCheck.expect(app.picker?.voice.isHidden == true && app.picker?.noticeText == nil,
                               "Without a voice key the picker has no Voice control and no notice")
         rig.verify = { _, key in .refused("Incorrect API key provided: \(key)") }
         try await SettingsCheck.saveKey("sk-refused-key", for: .openai, in: app)
+        try VoiceCheck.expect(app.picker == nil && app.selection == nil, "Opening Settings must take the overlay off the screen")
         let page = try SettingsCheck.providers(app)
         guard let row = page.row(.openai) else { throw VoiceFailure(message: "The OpenAI row must exist") }
         try VoiceCheck.expect(!row.message.isHidden && row.message.label.stringValue.hasPrefix("Incorrect API key provided")
                               && !row.message.label.stringValue.contains("sk-refused-key"),
                               "A refused key must show the refusal without the key")
-        try VoiceCheck.expect(rig.keys.key == nil && picker.voice.isHidden, "A refused key must not be stored")
+        try VoiceCheck.expect(rig.keys.key == nil && !app.voiceAvailable, "A refused key must not be stored")
         rig.verify = { _, _ in .valid }
         try await SettingsCheck.saveKey(fixtureKey, for: .openai, in: app)
-        app.updatePicker()
+        app.settings?.window.close()
+        app.openPicker()
+        guard let picker = app.picker else { throw VoiceFailure(message: "The picker must open again") }
         try VoiceCheck.expect(rig.keys.key == fixtureKey && !picker.voice.isHidden && !app.wantsVoice,
                               "A verified key must be stored and show the Voice control, still off")
         picker.voice.performClick(nil)
         try await VoiceCheck.waitUntil("Voice turns on") { app.wantsVoice }
         try VoiceCheck.expect(picker.voice.selected && rig.defaults.bool(forKey: AnnotateApp.voiceDefaultsKey),
                               "Voice on must be shown and remembered")
-        app.settings?.window.close()
         app.teardown()
 
         rig.keys.key = nil

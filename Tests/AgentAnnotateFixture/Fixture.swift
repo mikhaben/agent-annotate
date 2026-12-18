@@ -37,48 +37,6 @@ private final class Fixtures {
         throw FixtureFailure.check("An out-of-display region must never fall back to the full display")
     }
 
-    func regionSelection() throws {
-        let left = DisplayArea(id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))
-        let right = DisplayArea(id: 2, frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080))
-        var reported: CaptureTarget?
-        var mode = PickMode.region
-        let window = WindowChoice(id: 77, owner: 9, frame: CGRect(x: 1600, y: 200, width: 400, height: 300), app: "Notes",
-                                  bundle: "com.example.notes")
-        let view = SelectionView(mode: .region, displays: [left, right], windows: [window],
-                                 globalFrame: left.frame.union(right.frame),
-                                 report: { target, picked, _ in reported = target; mode = picked })
-        func drag(from start: CGPoint, to end: CGPoint) throws {
-            for (type, point) in [(NSEvent.EventType.leftMouseDown, start), (.leftMouseDragged, end), (.leftMouseUp, end)] {
-                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                                                     windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1,
-                                                     pressure: 1)
-                else { throw FixtureFailure.check("Could not make a mouse event") }
-                switch type {
-                case .leftMouseDown: view.mouseDown(with: event)
-                case .leftMouseDragged: view.mouseDragged(with: event)
-                default: view.mouseUp(with: event)
-                }
-            }
-        }
-        try drag(from: CGPoint(x: 1300, y: 500), to: CGPoint(x: 1700, y: 300))
-        try require(reported == .display(1, region: CGRect(x: 1300, y: 300, width: 140, height: 200)),
-                    "A drag across a display edge must stop at the display it started on")
-        try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 100, y: 100))
-        try require(reported == .display(1, region: nil) && mode == .screen, "A click on the desktop must pick that screen")
-        try drag(from: CGPoint(x: 1700, y: 300), to: CGPoint(x: 1700, y: 300))
-        try require(reported == .window(77, owner: 9) && mode == .window, "A click on a window must pick that window")
-        try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 103, y: 101))
-        try require(reported == .display(1, region: nil), "A jitter under 4 points is a click, not a region")
-        try drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 105, y: 105))
-        let tiny = CGRect(x: 100, y: 100, width: 5, height: 5)
-        try require(reported == .display(1, region: tiny) && mode == .region, "A short drag must select a small region")
-        for scale: CGFloat in [1, 2] {
-            let geometry = try CaptureGeometry.display(frame: left.frame, region: tiny, scale: scale)
-            try require(geometry.width == 5 * Int(scale) && geometry.height == 5 * Int(scale) && geometry.frame == tiny,
-                        "A five-point region at \(scale)x must capture \(5 * Int(scale)) px square")
-        }
-    }
-
     func flow() async throws -> CaptureExport {
         let first = try frame(blue)
         let second = try frame(yellow)
@@ -373,6 +331,10 @@ struct AgentAnnotateFixture {
                 try await AnnotateApp.checkToolbar()
                 return
             }
+            if args == ["--select"] {
+                try await AnnotateApp.checkSelection()
+                return
+            }
             if args == ["--shortcuts"] {
                 try await AnnotateApp.checkShortcuts()
                 return
@@ -395,7 +357,6 @@ struct AgentAnnotateFixture {
             }
             let fixture = Fixtures()
             try fixture.geometry()
-            try fixture.regionSelection()
             let output = try await fixture.flow()
             try await fixture.pausedFrame()
             if args == ["--check"] {
@@ -406,7 +367,7 @@ struct AgentAnnotateFixture {
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
                 try FileHandle.standardOutput.write(contentsOf: encoder.encode(output))
             } else {
-                throw FixtureFailure.check("Use --check, --last-gesture, --review-regressions, --public-interface, --voice, --settings, --transformations, --journey, --toolbar, --shortcuts, --history, --export-settings <dir>, or --export <dock.png>")
+                throw FixtureFailure.check("Use --check, --last-gesture, --review-regressions, --public-interface, --voice, --settings, --transformations, --journey, --toolbar, --select, --shortcuts, --history, --export-settings <dir>, or --export <dock.png>")
             }
         } catch {
             FileHandle.standardError.write(Data("Fixture failed: \(error.localizedDescription)\n".utf8))

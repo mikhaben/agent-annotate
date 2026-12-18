@@ -1,0 +1,121 @@
+@testable import AgentAnnotateKit
+import AppKit
+
+final class EditRecorder: NSTextView {
+    var edits: [String] = []
+    override func copy(_ sender: Any?) { edits.append("copy") }
+    override func cut(_ sender: Any?) { edits.append("cut") }
+    override func paste(_ sender: Any?) { edits.append("paste") }
+}
+
+extension AnnotateApp {
+    static func checkStatusMenuPlace() throws {
+        let notch = MenuBarScreen(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), barHeight: 37)
+        let button = CGSize(width: 38, height: 24)
+        func place(_ x: CGFloat, _ y: CGFloat, offset: CGPoint?, screens: [MenuBarScreen]) -> CGPoint? {
+            MenuBarScreen.menuOrigin(pointer: CGPoint(x: x, y: y), inButton: offset, button: button, menuWidth: 190, screens: screens)
+        }
+        let layouts: [(String, MenuBarScreen)] = [
+            ("beside", MenuBarScreen(frame: CGRect(x: 1512, y: -458, width: 2560, height: 1440), barHeight: 24)),
+            ("above", MenuBarScreen(frame: CGRect(x: -500, y: 982, width: 2560, height: 1440), barHeight: 24)),
+        ]
+        for (name, external) in layouts {
+            let screens = [notch, external]
+            try VoiceCheck.expect(place(880, 970, offset: CGPoint(x: 11, y: 12), screens: screens) == CGPoint(x: 869, y: 945),
+                                  "\(name): the menu must start at the icon's left edge, under the notch display's taller bar")
+            let x = external.frame.minX + 1715
+            let top = external.frame.maxY
+            try VoiceCheck.expect(place(x, top - 12, offset: CGPoint(x: 20, y: 12), screens: screens) == CGPoint(x: x - 20, y: top - 24),
+                                  "\(name): the menu must open on the display that was clicked")
+            for stale in [CGPoint(x: -210, y: 12), CGPoint(x: 211, y: 12), CGPoint(x: 20, y: 600)] {
+                try VoiceCheck.expect(place(x, top - 12, offset: stale, screens: screens) == CGPoint(x: x - 19, y: top - 24),
+                                      "\(name): a stale icon frame must not move the menu away from the pointer")
+            }
+            try VoiceCheck.expect(place(x, top, offset: nil, screens: screens)?.y == top - 24,
+                                  "\(name): a click on the very top edge must still open there")
+        }
+        try VoiceCheck.expect(place(1500, 970, offset: CGPoint(x: 19, y: 12), screens: [notch])?.x == 1512 - 190,
+                              "The menu must stay on the clicked display")
+
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let app = rig.app(voice: false)
+        let icon = NSButton(frame: CGRect(x: 0, y: 0, width: 38, height: 24))
+        var opened: [CGPoint] = []
+        var lit: [Bool] = []
+        var pressed = 0
+        func open(_ event: NSEvent?) {
+            app.openStatusMenu(app.makeStatusMenu(), from: icon, event: event, pointer: CGPoint(x: 400, y: 970), screens: [notch],
+                               popUp: { opened.append($0); lit.append(icon.isHighlighted) }, press: { pressed += 1 })
+        }
+        for type in [NSEvent.EventType.leftMouseDown, .rightMouseDown] {
+            open(NSEvent.mouseEvent(with: type, location: CGPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        try VoiceCheck.expect(opened == [CGPoint(x: 381, y: 945), CGPoint(x: 381, y: 945)] && lit == [true, true]
+                              && !icon.isHighlighted && pressed == 0,
+                              "A click must open the menu under the pointer with the icon highlighted only meanwhile, got \(opened)")
+        open(try VoiceCheck.enter())
+        open(nil)
+        try VoiceCheck.expect(pressed == 2 && opened.count == 2, "The keyboard and VoiceOver must open the menu from the button")
+    }
+
+    static func checkSettingsPanel() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let app = rig.app(voice: false)
+        let page = try SettingsCheck.providers(app)
+        guard let window = app.settings?.window as? NSPanel else {
+            throw VoiceFailure(message: "Settings must be a panel, which can take the keyboard while another app is active")
+        }
+        try VoiceCheck.expect(window.styleMask.contains(.nonactivatingPanel) && window.canBecomeKey && window.canBecomeMain
+                              && !window.becomesKeyOnlyIfNeeded && window.collectionBehavior.contains([.moveToActiveSpace, .fullScreenAuxiliary]),
+                              "Settings must take the keyboard in the Space the user is in, also over a full-screen app")
+        try VoiceCheck.expect(!window.hidesOnDeactivate && !window.isFloatingPanel && window.level == .normal,
+                              "Settings must stay when another app is clicked, and must not float above it")
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton].map { window.standardWindowButton($0) }
+        try VoiceCheck.expect(buttons.allSatisfy { $0?.isEnabled == true && $0?.isHidden == false }, "Close and minimise must work")
+        try VoiceCheck.expect(window.accessibilityRole() == .window && window.accessibilitySubrole() == .standardWindow,
+                              "VoiceOver must see an ordinary window, got \(String(describing: window.accessibilitySubrole()))")
+
+        func press(_ key: String, _ code: Int, _ flags: NSEvent.ModifierFlags = .command) throws -> Bool {
+            window.performKeyEquivalent(with: try ShortcutCheck.event(code, key, flags))
+        }
+        let row = try JourneyCheck.unwrap(page.row(.openai))
+        row.add.press()
+        try VoiceCheck.expect(window.makeFirstResponder(row.field.input), "The key field must take the keyboard")
+        let editor = try JourneyCheck.unwrap(window.firstResponder as? NSTextView)
+        editor.insertText("sk-typed", replacementRange: editor.selectedRange())
+        try VoiceCheck.expect(editor.string == "sk-typed", "Typing must reach the key field")
+        try VoiceCheck.expect(try press("a", 0) && editor.selectedRange().length == 8, "⌘A must select the key")
+
+        _ = try SettingsCheck.open(app, .transformations)
+        guard let transformations = app.settings?.page as? TransformationsPage else {
+            throw VoiceFailure(message: "Transformations did not open")
+        }
+        app.setTransformations([Transformation(instruction: "Fix", provider: .openai, model: "gpt-6-luna")])
+        transformations.refresh()
+        transformations.edit(0)
+        let text = try JourneyCheck.unwrap(app.settings?.dialog?.textView)
+        try VoiceCheck.expect(window.firstResponder === text, "The instruction must take the keyboard")
+        text.setSelectedRange(NSRange(location: 3, length: 0))
+        text.insertText(" grammar", replacementRange: text.selectedRange())
+        text.breakUndoCoalescing()
+        try VoiceCheck.expect(text.string == "Fix grammar" && (try press("z", 6)) && text.string == "Fix", "⌘Z must undo typing, got \(text.string)")
+        try VoiceCheck.expect(try press("z", 6, [.command, .shift]) && text.string == "Fix grammar", "⇧⌘Z must redo it, got \(text.string)")
+        app.settings?.dismissDialog()
+
+        let recorder = EditRecorder(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+        window.contentView?.addSubview(recorder)
+        try VoiceCheck.expect(window.makeFirstResponder(recorder), "A text view must take the keyboard")
+        for (key, code) in [("c", 8), ("x", 7), ("v", 9)] { _ = try press(key, code) }
+        try VoiceCheck.expect(recorder.edits == ["copy", "cut", "paste"], "⌘C, ⌘X and ⌘V must reach the text, got \(recorder.edits)")
+        recorder.removeFromSuperview()
+        try VoiceCheck.expect(try press("w", 13) && app.settings == nil, "⌘W must close Settings")
+
+        let alert = NSAlert().window
+        WindowFront.prepare(alert)
+        try VoiceCheck.expect(alert.styleMask.contains(.nonactivatingPanel) && alert.collectionBehavior.contains(.fullScreenAuxiliary),
+                              "The quit question must be able to take the keyboard while another app is active")
+    }
+}

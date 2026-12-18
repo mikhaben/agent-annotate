@@ -36,6 +36,12 @@ extension AnnotateApp {
         })
     }
 
+    var microphoneSettings: NoticeAction {
+        NoticeAction(title: "Open System Settings") { [weak self] in
+            if let url = SystemSettings.microphone { self?.environment.openURL(url) }
+        }
+    }
+
     func voiceMissingKey(_ provider: Provider) -> Notice {
         voiceOff("no \(provider.name) key is saved.", actions: [
             NoticeAction(title: "Open Providers", style: .primary) { [weak self] in self?.showSettings(.providers) },
@@ -88,11 +94,7 @@ extension AnnotateApp {
             guard !Task.isCancelled else { return }
             microphoneAsk = nil
             if !allowed {
-                voiceNotice = voiceOff("microphone access is denied.", actions: [
-                    NoticeAction(title: "Open System Settings") { [weak self] in
-                        if let url = SystemSettings.microphone { self?.environment.openURL(url) }
-                    },
-                ])
+                voiceNotice = voiceOff("microphone access is denied.", actions: [microphoneSettings])
             } else {
                 setVoice(true)
                 if takesVoice {

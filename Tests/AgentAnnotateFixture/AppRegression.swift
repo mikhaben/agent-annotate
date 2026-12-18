@@ -288,7 +288,7 @@ extension AnnotateApp {
     static func checkReviewRegressions() async throws {
         var failures: [String] = []
         let checks: [(String, @MainActor () async throws -> Void)] = [
-            ("scoped picker", checkScopedPicker), ("video landing", checkVideoLanding),
+            ("video landing", checkVideoLanding),
             ("History failure keeps video", checkArchiveFailureKeepsVideo), ("cancel with video", checkCancelWithVideo),
             ("escape", checkEscape), ("earlier scene", checkEarlierScene), ("eraser trail", checkEraserTrail),
         ]
@@ -431,28 +431,6 @@ extension AnnotateApp {
         try expect(app.session == nil && plain.phase == .closed, "Cancel without work must close at once")
         try expect(rig.pasteboard.pasteboardItems?.isEmpty != false && rig.archive.saved.isEmpty,
                    "Cancel must never copy or save")
-    }
-
-    private static func checkScopedPicker() async throws {
-        let rig = try VoiceRig(key: nil)
-        defer { rig.finish() }
-        let app = rig.app(voice: false)
-        let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
-        app.anchor = DisplayArea(id: 1, frame: bounds)
-        app.pickMode = .region
-        app.chosen = .display(1, region: bounds.insetBy(dx: 100, dy: 100))
-        let picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
-        app.picker = picker
-        app.updatePicker()
-        try expect(try button("Start", in: picker.view).isEnabled, "An explicitly selected region can start")
-        app.screensChanged()
-        try expect(app.pickMode == .region && app.chosen == nil,
-                   "3 · Display reconfiguration broadened an existing Region selection")
-        try expect(!(try button("Start", in: picker.view).isEnabled), "3 · A stale selection could still start")
-        app.chosen = .display(1, region: bounds.insetBy(dx: 120, dy: 120))
-        app.updatePicker()
-        try expect(try button("Start", in: picker.view).isEnabled, "A fresh region can start")
-        app.teardown()
     }
 
     private static func checkEscape() async throws {

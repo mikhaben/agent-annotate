@@ -26,7 +26,7 @@ Every finished session is kept on this Mac so the user can look at it again, cop
 ## Where it lives
 
 - [SessionStore](../../Sources/AgentAnnotateKit/SessionStore.swift#L35): staged save and rename, replace by start time, [recover](../../Sources/AgentAnnotateKit/SessionStore.swift#L325) at launch, queued manifest updates, failure messages, listing, unreadable sessions, removal and the thumbnail cache. Its root is `~/Library/Application Support/Annotate/Sessions` in the app and a folder under `build/` in fixtures.
-- [SessionManifest](../../Sources/AgentAnnotateKit/SessionManifest.swift#L3), [StoredSession](../../Sources/AgentAnnotateKit/SessionManifest.swift#L88) and [SpokenLine](../../Sources/AgentAnnotateKit/SessionManifest.swift#L115): the `session.json` format, row contents and per-screenshot subtitles.
+- [SessionManifest](../../Sources/AgentAnnotateKit/SessionManifest.swift#L3), [StoredSession](../../Sources/AgentAnnotateKit/SessionManifest.swift#L86) and [SpokenLine](../../Sources/AgentAnnotateKit/SessionManifest.swift#L113): the `session.json` format, row contents and per-screenshot subtitles.
 - [SessionAudio](../../Sources/AgentAnnotateKit/SessionAudio.swift#L8): AAC encoding and decoding of voice takes.
 - [HistoryKeeper](../../Sources/AgentAnnotateKit/HistoryKeeper.swift#L12): retention, pinning open sessions, delete with Undo, and [transcribeAgain](../../Sources/AgentAnnotateKit/HistoryKeeper.swift#L223).
 - [HistoryPage](../../Sources/AgentAnnotateKit/HistoryPage.swift#L119) and [SessionDetail](../../Sources/AgentAnnotateKit/SessionDetail.swift#L128): the list and the session page.

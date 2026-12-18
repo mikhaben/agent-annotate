@@ -12,13 +12,13 @@ extension AnnotateApp {
             ("window closed", JourneyCheck.windowClosed), ("display unplugged", JourneyCheck.displayUnplugged),
             ("provider errors", JourneyCheck.providerErrors), ("finish errors", JourneyCheck.finishErrors),
             ("refused key", JourneyCheck.refusedKey), ("toolbar", JourneyCheck.toolbar),
-            ("level meter", JourneyCheck.levelMeter), ("picker keys", JourneyCheck.pickerKeys),
+            ("level meter", JourneyCheck.levelMeter),
         ] + JourneyCheck.quitChecks + JourneyCheck.focusChecks + JourneyCheck.videoChecks
         for (name, check) in checks {
             do { try await check() } catch { failures.append("\(name): \(error.localizedDescription)") }
         }
         if !failures.isEmpty { throw VoiceFailure(message: failures.joined(separator: "\n")) }
-        print("Paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, picker keys, quitting, focus, permission and video timeline passed")
+        print("Paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, quitting, focus and video timeline passed")
     }
 }
 
@@ -339,31 +339,6 @@ enum JourneyCheck {
         try await VoiceCheck.waitUntil("the level reaches the toolbar") { dock.voice.level > 0.1 }
         app.teardown()
     }
-
-    static func pickerKeys() async throws {
-        let rig = try VoiceRig(key: nil)
-        defer { rig.finish() }
-        let app = rig.app(voice: false)
-        let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
-        app.anchor = DisplayArea(id: 1, frame: bounds)
-        let picker = PickerDock(select: { _ in }, setVideo: { _ in }, toggleVoice: {}, begin: {}, cancel: {})
-        app.picker = picker
-        app.opening = true
-        app.updatePicker()
-        app.openPicker()
-        try VoiceCheck.expect(app.picker === picker, "A second shortcut while the picker is open must be ignored")
-        try VoiceCheck.expect(app.key(try VoiceCheck.enter()) && app.picker === picker && app.session == nil,
-                              "Return without a target must not start")
-        try VoiceCheck.expect(app.key(try VoiceCheck.escape()) && app.picker == nil && !app.opening,
-                              "Escape must close the picker")
-        app.remember(.display(fallbackID(), region: nil), mode: .screen)
-        app.restoreLastTarget()
-        try VoiceCheck.expect(app.chosen == .display(fallbackID(), region: nil) && app.lastUsedShown,
-                              "The picker must preselect the last used target")
-        app.teardown()
-    }
-
-    static func fallbackID() -> UInt32 { DisplayArea.fallback?.id ?? 0 }
 
     static func unwrap<T>(_ value: T?) throws -> T {
         guard let value else { throw VoiceFailure(message: "Missing \(T.self)") }

@@ -19,36 +19,37 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 **Doctor** `./build/AgentAnnotateFixture --check` exits 0 on a fresh build.
 **Auth** Not applicable.
 **Seed / reset** Not applicable. Each check builds its own `AnnotateApp`, session and uniquely named pasteboard.
-**Fixture** Synthetic CGImage frames stand in for ScreenCaptureKit. Uniquely named pasteboards stand in for the general pasteboard. For voice, [VoiceRig](../Tests/AgentAnnotateFixture/VoiceRig.swift) supplies scripted audio packets through a real engine lease, scripted transcription, scripted key verification, a scripted text transport for transformations, an in-memory key store, `FakeHotKeys` for the global shortcut, scripted microphone, screen and Accessibility permission, a scripted Space key, a scripted paste target and quit answer, a `RecordedArchive` standing in for History that can hold or refuse a save, a `RefusingPasteboard` for a failed clipboard write, recorded URL opens and isolated defaults. Video uses synthetic QuickTime clips written under `build/`. History checks use a `SessionStore` rooted under `build/history-fixture-*` that deletes instead of moving to the Trash, and the `reveal` seam records Show in Finder. It cannot play live ScreenCaptureKit streams, real microphone routes, real provider responses, the Keychain, a real ⌘V into another app or a real global hot key.
+**Fixture** Synthetic CGImage frames stand in for ScreenCaptureKit. Uniquely named pasteboards stand in for the general pasteboard. For voice, [VoiceRig](../Tests/AgentAnnotateFixture/VoiceRig.swift) supplies scripted audio packets through a real engine lease, scripted transcription, scripted key verification, a scripted text transport for transformations, an in-memory key store, `FakeHotKeys` for the global shortcuts, a scripted window list and target frame, scripted microphone, screen and Accessibility permission, a scripted Space key, a scripted paste target and quit answer, a `RecordedArchive` standing in for History that can hold or refuse a save, a `RefusingPasteboard` for a failed clipboard write, recorded URL opens and isolated defaults. Video uses synthetic QuickTime clips written under `build/`. History checks use a `SessionStore` rooted under `build/history-fixture-*` that deletes instead of moving to the Trash, and the `reveal` seam records Show in Finder. It cannot play live ScreenCaptureKit streams, real microphone routes, real provider responses, the Keychain, a real ⌘V into another app or a real global hot key.
 **Routes** One mode per area:
 
 | Mode | Feature |
 | --- | --- |
 | `--check` | [Capture and marks](../docs/features/capture-and-marks.md): geometry, gestures, the armed tool, trail erase, review, pause |
 | `--last-gesture` | [Review and finish](../docs/features/review-and-copy.md): Return during a drag, the result notice and what History receives |
-| `--review-regressions` | [Review and finish](../docs/features/review-and-copy.md), [Video](../docs/features/video.md) in History and its soundtrack, picker regressions |
+| `--review-regressions` | [Review and finish](../docs/features/review-and-copy.md), [Video](../docs/features/video.md) in History and its soundtrack |
 | `--public-interface` | [Review and finish](../docs/features/review-and-copy.md) output, [Capture link](../docs/features/capture-link.md) routing |
 | `--voice` | [Voice notes](../docs/features/voice-notes.md) |
-| `--settings` | [Settings](../docs/features/settings.md): General, Links, provider keys; [Voice notes](../docs/features/voice-notes.md) provider and model |
+| `--settings` | [Settings](../docs/features/settings.md): General, Links, provider keys, the window and where the menu bar menu opens; [Voice notes](../docs/features/voice-notes.md) provider and model |
 | `--transformations` | [Transformations](../docs/features/transformations.md) |
 | `--toolbar` | The recording toolbar: new screenshots and undo across them in [Capture and marks](../docs/features/capture-and-marks.md), mark layers and drag timings, Clear and the countdowns, fades, the [viewer](../docs/features/history.md) panel, and [Voice](../docs/features/voice-notes.md) switched while recording |
-| `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, picker keys, result focus, Settings pausing, the first permission request, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
+| `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, result focus, Settings pausing, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
+| `--select` | [Capture and marks](../docs/features/capture-and-marks.md) picker: the selection overlay, its keys and bar, last used, remembered choices, permission, display changes, the global actions and the hand over to recording |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
 | `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
 | `--check-bundle-info <plist> <binary> <icon>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
-| `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review; run by `make fixture`, not `make check` |
+| `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review, and `overlay-*.png` renders of the selection overlay; run by `make fixture`, not `make check` |
 | `--video-scratch <dir>` | [Video](../docs/features/video.md) scratch cleanup on SIGTERM; not run by `make check` |
 
 **Handles** Accessibility labels set through `DockButton` and `setAccessibilityLabel` in `Sources/AgentAnnotateKit`. Fixtures find buttons by those labels.
 **Run** `timeout 2400 heavy -- make check`. For the render: `timeout 900 heavy -- make fixture OUT=build/fixture`.
-**Artifacts** `make check` writes only build output (`build/`, `.build/`, `target/`) and its console log. `make fixture` writes `$(OUT)/dock.png`, `$(OUT)/result.json`, `$(OUT)/settings-*.png`, `$(OUT)/viewer-*.png` and `$(OUT)/dock-*.png`.
+**Artifacts** `make check` writes only build output (`build/`, `.build/`, `target/`) and its console log. `make fixture` writes `$(OUT)/dock.png`, `$(OUT)/result.json`, `$(OUT)/settings-*.png`, `$(OUT)/viewer-*.png`, `$(OUT)/dock-*.png` and `$(OUT)/overlay-*.png`.
 **Cleanup** Nothing stays running. Video checks write their clips under `build/`, and History checks remove their `build/history-fixture-*` folders; `build/` is disposable.
 **Evidence standards** Drive the real app objects (`AnnotateApp`, docks, `CaptureSession`, `VoiceRecorder`) through their actions and key handler, then read the result back from the pasteboard, files or the take. Replace only the system boundaries listed under Fixture.
 
 ## Decisions and learned rules
 
-- Fixtures never open an audio device, touch the Keychain, make a network request, register a global hot key, write the general pasteboard, capture the screen, request a permission or launch the app bundle. The seams are `AnnotateApp.init(pasteboard:presentDock:environment:)` and `AppEnvironment`, which carries the key store, key verification, the text transport, voice services, defaults, window presentation, permission probes and requests, the Space key state, URL opening, the paste target and paste back, the quit question, the session archive, `reveal` for Show in Finder and the hot key registrar.
+- Fixtures never open an audio device, touch the Keychain, make a network request, register a global hot key, write the general pasteboard, capture the screen, request a permission or launch the app bundle. The seams are `AnnotateApp.init(pasteboard:presentDock:environment:)` and `AppEnvironment`, which carries the key store, key verification, the text transport, voice services, defaults, window presentation, the window list, a target's frame, permission probes and requests, the Space key state, URL opening, the paste target and paste back, the quit question, the session archive, `reveal` for Show in Finder and the hot key registrar.
 - `make check` never signs. Only `make` and `make bundle` sign: with the first Apple Development identity in the keychain, or ad hoc when there is none.
 - Proving a new check fails happens in a `git archive` export under `/tmp` with a sibling `Viky` symlink, never by editing tracked files in a shared checkout.
 - A modal `NSAlert` cannot be injected and hangs a fixture, so outcomes report through dock notices. Errors still shown by `alert` (a screenshot that fails to render, a failed start) have no fixture coverage.
@@ -61,7 +62,11 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 
 - A live app run of the signed bundle from `make`: picker, every tool, Finish, the result notice and review on real screens.
 - Screen Recording permission: first-run prompt with nothing of Annotate's over it, denial and the relaunch after granting.
-- The quit question over a Screen target with the pen armed: visible, clickable, and answered by Return and Esc.
+- The picker's feel on real displays: the dim fading in, the hole sliding between windows, a drag keeping up with the pointer, the bar fading and following the pointer, no flash when the capture starts, the fade on Esc, and the same with Reduce Motion on.
+- The crosshair on every display from the moment the picker opens over another active app, the arrow over the bar, and typing reaching that app as soon as Esc closes the picker.
+- Corners of real windows in the lit hole, and Select a window over a full-screen app.
+- The first microphone prompt when Voice is turned on in the picker: visible above the dim and clickable.
+- The quit question over a Screen target with the pen armed: on top and answered by Return and Esc without a click first, also while another app is active.
 - Keyboard focus: typing reaches the app pasted into and stays there while the result saves; Esc closes the notice while it has focus.
 - Holding Space, clicking another app and releasing Space arms the tool again.
 - The real general pasteboard: paste a copy into an agent chat and confirm the text item comes before the PNGs.
@@ -77,8 +82,9 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 - Real provider keys: verification in `Settings → Providers` for each provider, a rejected key, and a real transcription request on each voice provider.
 - A real transformation request on each text provider.
 - The real Keychain for each provider: save, read on the next launch, Remove, and an existing `openai-api-key` from an earlier install.
-- The real global hot key: the picker shortcut from another app, a changed and a removed shortcut, and a combination macOS refuses.
+- The real global hot keys: each of the four capture shortcuts from another app and during a capture, a changed and a removed shortcut, and a combination macOS refuses.
 - A live ScreenCaptureKit video stream with the laser, marks and a voice soundtrack, saved into History: the picture and voice in step across a pause, and a window target moved, resized, moved to another display and hung off an edge.
 - Dimming and its opening after a display is added or removed.
 - History on the real disk: a session saved after a real Finish, its voice and video playing, Show in Finder, Delete and retention reaching the Trash, scrolling a long transcript in the viewer, and Transcribe again against a real provider.
-- With two displays, the menu bar item's first click on the display whose menu bar is not active opens the menu under that click, not on the other display.
+- The menu bar menu opens under the icon that was clicked: on each display, on the display whose menu bar is not active, after other icons appear or go, under the notch, with the icon highlighted, and from the keyboard and VoiceOver.
+- Settings and History come to the front with the keyboard on the first click, from another app and over a full-screen app; ⌘V works in a key field at once; another app's window covers them after a click.

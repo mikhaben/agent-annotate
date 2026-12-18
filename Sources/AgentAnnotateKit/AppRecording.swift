@@ -2,9 +2,7 @@ import AppKit
 
 extension AnnotateApp {
     func begin(target: CaptureTarget, frame: CGRect, video: SilentVideo?) {
-        selection?.orderOut(nil)
-        selection = nil
-        selectionView = nil
+        dim = handOverSelection(to: target)
         picker = nil
         pickerNotice = nil
         opening = false
@@ -18,13 +16,17 @@ extension AnnotateApp {
         overlay = DrawingOverlay(session: session, validateStart: { [weak self] in
             self?.validateGesture() == true
         })
+        let draw = overlay?.canvas.start
+        overlay?.canvas.start = { [weak self] point in
+            guard self?.isSecondClick(at: CGPoint(x: point.x + frame.minX, y: point.y + frame.minY)) != true else { return }
+            draw?(point)
+        }
         overlay?.canvas.end = { [weak self, weak session] point in
             guard let self, self.validateGesture() else { return }
             session?.end(at: point)
         }
         overlay?.panel.sharingType = video == nil ? .none : .readOnly
-        dim = DimPanel()
-        overlay?.panel.orderFrontRegardless()
+        overlay.map { presentDock($0.panel, false) }
         let recording = makeRecordingDock()
         self.recording = recording
         session.changed = { [weak self] in self?.updateSession() }
@@ -466,7 +468,7 @@ extension AnnotateApp {
         if wasRecording { pauseVideo() }
         session.retarget(.display(display.id, region: nil), frame: display.frame)
         anchor = display
-        overlay?.panel.orderFrontRegardless()
+        overlay.map { presentDock($0.panel, false) }
         if wasRecording { startVideo() }
         updateSession()
         if let recording, dock.contentView === recording.view { place(recording.view) }
@@ -480,7 +482,7 @@ extension AnnotateApp {
         if session?.phase == .recording { togglePause() }
         if dim != nil {
             dim?.hide()
-            dim = DimPanel()
+            dim = DimPanel(corner: session?.target.corner ?? 0, present: presentDock)
             updateDim()
         }
         if let session, session.phase != .closed, case let .display(id, _) = session.target,
@@ -496,13 +498,7 @@ extension AnnotateApp {
             updateSession()
         }
         if picker != nil {
-            resetPickerSelection()
-            pickerNeedsSelection = true
-            selection?.orderOut(nil)
-            selection = nil
-            selectionView = nil
-            showSelection()
-            updatePicker()
+            reopenSelection()
         }
     }
 }

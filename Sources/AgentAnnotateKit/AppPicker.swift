@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 
 struct LastTarget: Codable, Equatable {
     var mode: String
@@ -13,262 +14,253 @@ struct LastTarget: Codable, Equatable {
 
 extension AnnotateApp {
     @objc func openPicker() { openPicker(byLink: false) }
+    @objc func selectWindow() { openPicker(mode: .window) }
+    @objc func selectRegion() { openPicker(mode: .region) }
 
-    func openPicker(byLink: Bool) {
+    @objc func captureScreen() {
+        if let selection {
+            guard !selection.isDragging, let display = display(at: NSEvent.mouseLocation) else { return }
+            start(display.pick, remembers: false)
+            return
+        }
+        guard prepareForCapture(), let display = anchor else { return }
+        start(display.pick, remembers: false)
+    }
+
+    func openPicker(byLink: Bool = false, mode: PickMode? = nil) {
+        if picker != nil, let selection {
+            if let mode, !selection.isDragging { select(mode) }
+            return
+        }
+        guard prepareForCapture() else { return }
+        openedByLink = byLink
+        opening = true
+        if let mode { remember(mode) }
+        picker = PickerDock(select: { [weak self] in self?.select($0) },
+                            setVideo: { [weak self] in self?.setVideo($0) },
+                            toggleVoice: { [weak self] in self?.toggleVoice() },
+                            cancel: { [weak self] in self?.teardown() })
+        pickerNotice = voiceRefusalNotice
+        updatePicker()
+        showPicker()
+    }
+
+    private func prepareForCapture() -> Bool {
         if landing != nil {
             guard landingIsSafe else {
                 showLanding(focus: true)
-                return
+                return false
             }
             teardown()
         }
-        guard !opening, session == nil, !dock.isVisible else { return }
+        guard !opening, session == nil, !dock.isVisible else { return false }
         guard let display = display(at: NSEvent.mouseLocation) else {
             alert(CaptureIssue.targetLost)
             teardown()
-            return
+            return false
         }
         pasteTarget = environment.frontmostApp()
-        openedByLink = byLink
         anchor = display
-        opening = true
-        let picker = PickerDock(select: { [weak self] in self?.select($0) },
-                                setVideo: { [weak self] in self?.setVideo($0) },
-                                toggleVoice: { [weak self] in self?.toggleVoice() },
-                                begin: { [weak self] in self?.startCapture() },
-                                cancel: { [weak self] in self?.teardown() })
-        self.picker = picker
-        pickerNotice = voiceRefusalNotice
-        showSelection()
-        restoreLastTarget()
-        place(picker.view, key: true)
-        loadWindowChoices()
+        return true
     }
 
-    var lastTarget: LastTarget? {
-        guard let data = environment.defaults.data(forKey: LastTarget.defaultsKey) else { return nil }
+    private func showPicker() {
+        guard let picker else { return }
+        fadeBar(to: 0, over: 0)
+        place(picker.view)
+        presentDock(dock, false)
+        fadeBar(to: 1)
+        showSelection(last: lastPick(in: pickMode))
+    }
+
+    static let modeDefaultsKey = "pickMode"
+
+    static func rememberedMode(_ defaults: UserDefaults) -> PickMode {
+        defaults.string(forKey: modeDefaultsKey).flatMap(PickMode.init) ?? storedTarget(defaults).flatMap { PickMode(rawValue: $0.mode) }
+            ?? .window
+    }
+
+    private static func storedTarget(_ defaults: UserDefaults) -> LastTarget? {
+        guard let data = defaults.data(forKey: LastTarget.defaultsKey) else { return nil }
         return try? JSONDecoder().decode(LastTarget.self, from: data)
     }
 
-    func remember(_ target: CaptureTarget, mode: PickMode) {
-        var last = LastTarget(mode: mode.rawValue)
-        switch target {
+    var lastTarget: LastTarget? { Self.storedTarget(environment.defaults) }
+
+    func remember(_ mode: PickMode) {
+        pickMode = mode
+        environment.defaults.set(mode.rawValue, forKey: Self.modeDefaultsKey)
+    }
+
+    func remember(_ pick: Pick) {
+        var last = LastTarget(mode: pick.mode.rawValue)
+        switch pick.target {
         case let .display(id, region):
             last.display = id
             last.region = region
         case let .window(id, owner):
             last.window = id
-            let choice = windowChoices.first { $0.id == id }
-            last.bundle = choice?.bundle ?? NSRunningApplication(processIdentifier: owner)?.bundleIdentifier
-            last.app = choice?.app ?? NSRunningApplication(processIdentifier: owner)?.localizedName
+            last.bundle = selection?.windows.first { $0.id == id }?.bundle
+                ?? NSRunningApplication(processIdentifier: owner)?.bundleIdentifier
+            last.app = pick.label
         }
         if let data = try? JSONEncoder().encode(last) { environment.defaults.set(data, forKey: LastTarget.defaultsKey) }
+        remember(pick.mode)
     }
 
-    func restoreLastTarget() {
-        let displays = DisplayArea.available
-        let last = lastTarget
-        switch last.flatMap({ PickMode(rawValue: $0.mode) }) {
-        case .region:
-            if let last, let region = last.region,
-               let display = displays.first(where: { $0.id == last.display && $0.frame.contains(region) }) {
-                choose(.display(display.id, region: region), rect: region, mode: .region, label: "Region", lastUsed: true)
-                return
-            }
+    func lastPick(in mode: PickMode) -> Pick? {
+        guard let last = lastTarget, last.mode == mode.rawValue else { return nil }
+        switch mode {
         case .window:
-            pickMode = .window
-            chosen = nil
-            updatePicker()
-            return
+            let windows = selection?.windows ?? environment.windows()
+            let match = windows.first { $0.id == last.window && $0.bundle == last.bundle }
+                ?? windows.first { last.bundle != nil && $0.bundle == last.bundle }
+            return match?.pick
+        case .region:
+            guard let region = last.region?.integral,
+                  let display = DisplayArea.available.first(where: { $0.id == last.display && $0.frame.contains(region) })
+            else { return nil }
+            return Pick(target: .display(display.id, region: region), frame: region, mode: .region, label: "Region")
         case .screen:
-            if let display = displays.first(where: { $0.id == last?.display }) {
-                choose(.display(display.id, region: nil), rect: display.frame, mode: .screen, label: display.name,
-                       lastUsed: true)
-                return
-            }
-        case nil:
-            break
-        }
-        if let anchor {
-            choose(.display(anchor.id, region: nil), rect: anchor.frame, mode: .screen, label: anchor.name, lastUsed: false)
+            return DisplayArea.available.first { $0.id == last.display }?.pick
         }
     }
 
-    func loadWindowChoices() {
-        guard environment.screenAccess() else {
-            if pickMode == .window, chosen == nil { fallBackToScreen() }
-            return
+    func showSelection(last: Pick? = nil) {
+        let selection = SelectionOverlay(mode: pickMode, displays: DisplayArea.available, windows: environment.windows(),
+                                         pointer: NSEvent.mouseLocation, dims: dimsOutside,
+                                         present: { [weak self] panel, key in
+                                             guard let self, !key || dock.attachedSheet == nil else { return }
+                                             presentDock(panel, key)
+                                         })
+        selection.picked = { [weak self, weak selection] pick in
+            if pick.mode != .region, let selection { self?.startingClick = (selection.pointer, .now) }
+            self?.start(pick)
         }
-        prepare?.cancel()
-        listingWindows = true
-        prepare = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let windows = try await capture.windowChoices()
-                try Task.checkCancellation()
-                received(windows)
-            } catch is CancellationError {
-            } catch {
-                guard !Task.isCancelled else { return }
-                listingWindows = false
-                startWhenListed = false
-                if pickMode == .window, chosen == nil { fallBackToScreen() }
-            }
+        selection.dragging = { [weak self] dragging in self?.fadeBar(to: dragging ? 0 : 1) }
+        selection.reachedDisplay = { [weak self] display in self?.moveBar(to: display) }
+        for pane in selection.panes {
+            pane.panel.shortcut = { [weak self] in self?.key($0) == true }
+            pane.panel.keyUp = { [weak self] in self?.keyUp($0) == true }
         }
+        self.selection = selection
+        selection.open(last: last)
     }
 
-    func received(_ windows: [WindowChoice]) {
-        let startsNow = startWhenListed
-        listingWindows = false
-        startWhenListed = false
-        windowChoices = windows
-        selectionView?.windows = windows
-        guard pickMode == .window, chosen == nil else { return }
-        if let last = lastTarget, last.mode == PickMode.window.rawValue,
-           let match = windows.first(where: { $0.id == last.window })
-            ?? windows.first(where: { last.bundle != nil && $0.bundle == last.bundle }) {
-            choose(.window(match.id, owner: match.owner), rect: match.frame, mode: .window, label: match.app, lastUsed: true)
-        } else if lastTarget?.mode != PickMode.window.rawValue,
-                  let front = windows.first(where: { $0.owner == pasteTarget?.pid }) ?? windows.first {
-            choose(.window(front.id, owner: front.owner), rect: front.frame, mode: .window, label: front.app,
-                   lastUsed: false)
-        } else {
-            fallBackToScreen()
-            return
-        }
-        if startsNow { startCapture() }
-    }
-
-    func fallBackToScreen() {
-        guard let anchor else { return }
-        choose(.display(anchor.id, region: nil), rect: anchor.frame, mode: .screen, label: anchor.name, lastUsed: false)
-    }
-
-    func choose(_ target: CaptureTarget?, rect: CGRect?, mode: PickMode, label: String?, lastUsed: Bool) {
-        pickMode = mode
-        chosen = target
-        chosenLabel = label
-        lastUsedShown = lastUsed
-        pickerNeedsSelection = false
-        startWhenListed = false
-        selectionView?.lastUsed = lastUsed
-        selectionView?.show(target == nil ? nil : rect, mode: mode, label: label)
+    func reopenSelection() {
+        for pane in selection?.handOver() ?? [] { pane.panel.orderOut(nil) }
+        selection = nil
+        fadeBar(to: 1)
+        showSelection()
         updatePicker()
     }
 
+    func closeSelection() {
+        guard let selection else { return }
+        selection.close()
+        self.selection = nil
+        leaveBar()
+        if dock.isVisible { dock.makeKey() }
+    }
+
+    func isSecondClick(at point: CGPoint) -> Bool {
+        guard let startingClick, ContinuousClock.now - startingClick.time < .seconds(NSEvent.doubleClickInterval) else { return false }
+        return hypot(point.x - startingClick.point.x, point.y - startingClick.point.y) < RegionDrag.slop
+    }
+
+    func handOverSelection(to target: CaptureTarget) -> DimPanel {
+        leaveBar()
+        let panes = selection?.handOver()
+        selection = nil
+        return DimPanel(taking: panes, corner: target.corner, present: presentDock)
+    }
+
     func select(_ mode: PickMode) {
-        switch mode {
-        case .screen:
-            if let anchor { choose(.display(anchor.id, region: nil), rect: anchor.frame, mode: .screen, label: anchor.name,
-                                   lastUsed: false) }
-        case .region:
-            if let last = lastTarget, let region = last.region,
-               let display = DisplayArea.available.first(where: { $0.id == last.display && $0.frame.contains(region) }) {
-                choose(.display(display.id, region: region), rect: region, mode: .region, label: "Region", lastUsed: true)
-            } else {
-                choose(nil, rect: nil, mode: .region, label: nil, lastUsed: false)
-            }
-        case .window:
-            if let front = windowChoices.first(where: { $0.owner == pasteTarget?.pid }) ?? windowChoices.first {
-                choose(.window(front.id, owner: front.owner), rect: front.frame, mode: .window, label: front.app,
-                       lastUsed: false)
-            } else {
-                choose(nil, rect: nil, mode: .window, label: nil, lastUsed: false)
-                if !environment.screenAccess(), requestPermission() { loadWindowChoices() }
-            }
+        guard selection?.isDragging != true else { return }
+        remember(mode)
+        lostTarget = nil
+        selection?.enter(mode, last: mode == .region ? lastPick(in: .region) : nil)
+        updatePicker()
+    }
+
+    func pickerKey(_ event: NSEvent, code: UInt16, bare: Bool) -> Bool {
+        let first = !event.isARepeat
+        switch Int(code) {
+        case kVK_Escape:
+            if first, selection?.dropDrag() != true { teardown() }
+        case kVK_Return where bare:
+            if first, let selection, !selection.isDragging, let lit = selection.lit { start(lit) }
+        case kVK_Space where selection?.isDragging == true:
+            selection?.holdToMove(true)
+        case kVK_Space where bare, kVK_Tab where bare:
+            if first { select(pickMode.next) }
+        default:
+            return false
         }
+        return true
     }
 
-    func showSelection() {
-        let displays = DisplayArea.available
-        let frame = displays.reduce(CGRect.null) { $0.union($1.frame) }
-        guard !frame.isNull else { return }
-        let panel = OverlayPanel(frame: frame)
-        panel.allowsKey = false
-        panel.level = .popUpMenu
-        panel.acceptsMouseMovedEvents = true
-        let content = SelectionView(mode: pickMode, displays: displays, windows: windowChoices, globalFrame: frame,
-                                    report: { [weak self, weak panel] target, mode, label in
-                                        guard let self, let panel, self.selection === panel else { return }
-                                        self.pickMode = mode
-                                        self.chosen = target
-                                        self.chosenLabel = label
-                                        self.lastUsedShown = false
-                                        self.selectionView?.lastUsed = false
-                                        self.pickerNeedsSelection = false
-                                        self.startWhenListed = false
-                                        self.updatePicker()
-                                    })
-        content.dims = dimsOutside
-        panel.contentView = content
-        selection = panel
-        selectionView = content
-        panel.orderFrontRegardless()
+    func moveBar(to display: DisplayArea) {
+        anchor = display
+        guard let picker else { return }
+        fadeBar(to: 0, over: 0)
+        place(picker.view)
+        fadeBar(to: 1)
     }
 
-    func resetPickerSelection() {
-        prepare?.cancel()
-        prepare = nil
-        pickerBusy = false
-        listingWindows = false
-        startWhenListed = false
-        chosen = nil
-        selectionView?.show(nil, mode: pickMode, label: nil)
+    func fadeBar(to alpha: CGFloat, over duration: Double = Motion.bar) {
+        dock.ignoresMouseEvents = alpha == 0
+        Motion.fade(dock, to: alpha, over: duration)
+    }
+
+    private func leaveBar() {
+        guard let picker else { return }
+        if dock.contentView === picker.view { Motion.dissolve(dock, over: Motion.bar) }
+        fadeBar(to: 1, over: 0)
     }
 
     var voiceAvailable: Bool { !keys.saved.isEmpty }
 
     var voiceRefusalNotice: Notice? {
-        guard wantsVoice, voiceAvailable, let refusal = keys.rejection(voiceChoice.provider) else { return nil }
-        return Notice(text: refusal, detail: "Voice is off.", kind: .alert, actions: [
-            NoticeAction(title: "Open Providers", style: .primary) { [weak self] in self?.showSettings(.providers) },
-        ], close: { [weak self] in
+        guard wantsVoice, voiceAvailable, var refusal = voiceRefusalNoticeFor(voiceChoice.provider) else { return nil }
+        refusal.close = { [weak self] in
             self?.pickerNotice = nil
             self?.updatePicker()
-        })
+        }
+        return refusal
     }
 
     func updatePicker() {
         guard let picker else { return }
-        let notice = pickerNeedsSelection
-            ? Notice(text: "Displays changed. Select a target again.", kind: .alert) : pickerNotice
-        picker.update(mode: pickMode, hasTarget: chosen != nil, recordsVideo: wantsVideo,
-                      recordsVoice: wantsVoice && voiceAvailable, voiceAvailable: voiceAvailable, busy: pickerBusy,
-                      notice: notice)
+        let notice = lostTarget.map { Notice(text: "\($0) closed.", detail: "Choose another window.", kind: .alert) } ?? pickerNotice
+        picker.update(mode: pickMode, recordsVideo: wantsVideo, recordsVoice: wantsVoice && voiceAvailable,
+                      voiceAvailable: voiceAvailable, notice: notice)
         if dock.isVisible, dock.contentView === picker.view { place(picker.view) }
     }
 
-    func startCapture() {
-        if chosen == nil, pickMode == .window, listingWindows {
-            startWhenListed = true
-            return
-        }
-        guard let chosen, !pickerBusy, requestPermission() else { return }
-        pickerBusy = true
-        updatePicker()
-        let mode = pickMode
-        prepare = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let frame = try await capture.bounds(chosen)
-                try Task.checkCancellation()
-                let video = wantsVideo ? try SilentVideo() : nil
-                remember(chosen, mode: mode)
-                begin(target: chosen, frame: frame, video: video)
-            } catch is CancellationError {
-            } catch { if !Task.isCancelled { alert(error) } }
-            guard !Task.isCancelled else { return }
-            pickerBusy = false
+    func start(_ pick: Pick, remembers: Bool = true) {
+        guard session == nil, dock.attachedSheet == nil, requestPermission(for: pick, remembers: remembers) else { return }
+        do {
+            let frame = try environment.targetFrame(pick.target)
+            let video = wantsVideo ? try SilentVideo() : nil
+            if remembers { remember(pick) }
+            begin(target: pick.target, frame: frame, video: video)
+        } catch CaptureIssue.targetLost where selection != nil {
+            lostTarget = pick.label
+            fadeBar(to: 1)
+            selection?.refresh(environment.windows())
             updatePicker()
+        } catch {
+            alert(error)
         }
     }
 
-    func requestPermission() -> Bool {
+    func requestPermission(for pick: Pick, remembers: Bool = true) -> Bool {
         if environment.screenAccess() { return true }
         if !environment.defaults.bool(forKey: Self.screenAccessAskedKey) {
             environment.defaults.set(true, forKey: Self.screenAccessAskedKey)
             permissionRequested = true
-            return askForScreenAccess()
+            return askForScreenAccess(pick, remembers: remembers)
         }
         if !permissionRequested {
             permissionRequested = true
@@ -280,16 +272,15 @@ extension AnnotateApp {
 
     static let screenAccessAskedKey = "screenAccessAsked"
 
-    private func askForScreenAccess() -> Bool {
-        if let chosen { remember(chosen, mode: pickMode) }
-        selection?.orderOut(nil)
+    private func askForScreenAccess(_ pick: Pick, remembers: Bool) -> Bool {
+        if remembers { remember(pick) }
+        for pane in selection?.panes ?? [] { pane.panel.orderOut(nil) }
         dock.orderOut(nil)
         guard environment.requestScreenAccess() else {
             teardown()
             return false
         }
-        selection?.orderFrontRegardless()
-        if let picker { place(picker.view, key: true) }
+        for pane in selection?.panes ?? [] { presentDock(pane.panel, false) }
         return true
     }
 
@@ -315,11 +306,7 @@ extension AnnotateApp {
                 pickerNotice = nil
                 setVoice(true)
             } else {
-                pickerNotice = Notice(text: "Microphone access is denied.", detail: "Voice is off.", kind: .alert, actions: [
-                    NoticeAction(title: "Open System Settings") { [weak self] in
-                        if let url = SystemSettings.microphone { self?.environment.openURL(url) }
-                    },
-                ])
+                pickerNotice = Notice(text: "Microphone access is denied.", detail: "Voice is off.", kind: .alert, actions: [microphoneSettings])
                 updatePicker()
             }
         }

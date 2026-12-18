@@ -70,6 +70,22 @@ final class NavItem: HoverControl {
     }
 }
 
+final class SettingsPanel: NSPanel {
+    override var canBecomeMain: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if let command = EditCommand.all.first(where: { $0.modifiers == flags && $0.key == key }) {
+            return firstResponder?.tryToPerform(command.action, with: nil) == true
+        }
+        guard flags == .command, key == "w" else { return false }
+        performClose(nil)
+        return true
+    }
+}
+
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     static let size = CGSize(width: 920, height: 650)
@@ -89,9 +105,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         self.app = app
         section = app.environment.defaults.string(forKey: Self.sectionDefaultsKey)
             .flatMap(SettingsSection.init(rawValue:)) ?? .general
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size),
-                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
-                          backing: .buffered, defer: false)
+        window = SettingsPanel(contentRect: CGRect(origin: .zero, size: Self.size),
+                               styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .nonactivatingPanel],
+                               backing: .buffered, defer: false)
         var items: [NavItem] = []
         let choose: (SettingsSection) -> Void = { [weak app] section in app?.settings?.show(section) }
         for section in SettingsSection.allCases { items.append(NavItem(section, choose: choose)) }
@@ -105,6 +121,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = Theme.pane
         window.isReleasedWhenClosed = false
+        WindowFront.prepare(window)
+        window.setAccessibilitySubrole(.standardWindow)
         window.delegate = self
         window.contentView = makeContent()
         show(section)

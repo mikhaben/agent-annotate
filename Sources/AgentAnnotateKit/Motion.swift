@@ -5,6 +5,10 @@ import QuartzCore
 enum Motion {
     static let quick = 0.14
     static let standard = 0.2
+    static let shade = 0.18
+    static let slide = 0.16
+    static let bar = 0.12
+    static let curve = CAMediaTimingFunction(name: .easeOut)
     static var reduced: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     static func still<Value>(_ changes: () -> Value) -> Value {
@@ -14,8 +18,18 @@ enum Motion {
         return changes()
     }
 
+    static func animate(_ duration: Double, _ changes: () -> Void, done: (@MainActor @Sendable () -> Void)? = nil) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(duration)
+        CATransaction.setAnimationTimingFunction(curve)
+        CATransaction.setDisableActions(duration == 0)
+        if let done { CATransaction.setCompletionBlock { MainActor.assumeIsolated { done() } } }
+        changes()
+        CATransaction.commit()
+    }
+
     static func fade(_ layer: CALayer, from: Float, to: Float, over duration: Double = standard,
-                     timing: CAMediaTimingFunctionName = .easeOut, done: (@MainActor @Sendable () -> Void)? = nil) {
+                     timing: CAMediaTimingFunction = curve, done: (@MainActor @Sendable () -> Void)? = nil) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let done { CATransaction.setCompletionBlock { MainActor.assumeIsolated { done() } } }
@@ -24,7 +38,7 @@ enum Motion {
         fade.fromValue = from
         fade.toValue = to
         fade.duration = duration
-        fade.timingFunction = CAMediaTimingFunction(name: timing)
+        fade.timingFunction = timing
         layer.add(fade, forKey: "fade")
         CATransaction.commit()
     }
@@ -50,7 +64,7 @@ enum Motion {
         rise.fromValue = -distance
         rise.toValue = 0
         rise.duration = standard
-        rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        rise.timingFunction = curve
         layer.add(rise, forKey: "rise")
     }
 
@@ -64,25 +78,23 @@ enum Motion {
                      done: (@MainActor @Sendable () -> Void)? = nil) {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.timingFunction = curve
             panel.animator().alphaValue = alpha
         }, completionHandler: { MainActor.assumeIsolated { done?() } })
     }
 
-    static func dissolve(_ panel: NSPanel) {
-        guard panel.isVisible, let content = panel.contentView,
-              let picture = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
-        content.cacheDisplay(in: content.bounds, to: picture)
-        let ghost = OverlayPanel(frame: panel.frame)
-        ghost.allowsKey = false
-        ghost.ignoresMouseEvents = true
-        ghost.level = panel.level
-        let view = NSView()
-        view.wantsLayer = true
-        view.layer?.contents = picture.cgImage
-        ghost.contentView = view
-        ghost.order(.below, relativeTo: panel.windowNumber)
-        fade(ghost, to: 0) { ghost.orderOut(nil) }
+    static func dissolve(_ panel: NSPanel, over duration: Double = quick) {
+        guard let content = panel.contentView else { return }
+        panel.contentView = nil
+        guard panel.isVisible, panel.alphaValue > 0 else { return }
+        let leaving = OverlayPanel(frame: panel.frame)
+        leaving.allowsKey = false
+        leaving.ignoresMouseEvents = true
+        leaving.level = panel.level
+        leaving.alphaValue = panel.alphaValue
+        leaving.contentView = content
+        leaving.order(.below, relativeTo: panel.windowNumber)
+        fade(leaving, to: 0, over: duration) { leaving.orderOut(nil) }
     }
 }
 

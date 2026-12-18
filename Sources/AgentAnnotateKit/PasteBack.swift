@@ -60,7 +60,9 @@ enum LivePaste {
         alert.addButton(withTitle: "Finish and Copy")
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
-        NSApp.activate()
+        let window = alert.window
+        WindowFront.prepare(window)
+        RunLoop.main.perform(inModes: [.modalPanel]) { MainActor.assumeIsolated { WindowFront.bring(window) } }
         switch alert.runModal() {
         case .alertFirstButtonReturn: return .finish
         case .alertSecondButtonReturn: return .keep

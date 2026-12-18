@@ -224,7 +224,7 @@ final class SessionViewer {
         let flight = CAAnimationGroup()
         flight.animations = [grow, travel]
         flight.duration = Motion.standard
-        flight.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        flight.timingFunction = Motion.curve
         sky.orderFrontRegardless()
         CATransaction.begin()
         CATransaction.setCompletionBlock { MainActor.assumeIsolated { Motion.fade(sky, to: 0) { sky.orderOut(nil) } } }

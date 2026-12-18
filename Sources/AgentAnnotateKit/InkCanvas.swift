@@ -310,7 +310,7 @@ final class InkView: NSView {
             segment.strokeColor = CGColor(gray: 1, alpha: 0.45)
         }
         Motion.still { trail.addSublayer(segment) }
-        Motion.fade(segment, from: 1, to: 0, over: tool == .laser ? Self.laserLife : Self.eraserLife, timing: .linear) {
+        Motion.fade(segment, from: 1, to: 0, over: tool == .laser ? Self.laserLife : Self.eraserLife, timing: CAMediaTimingFunction(name: .linear)) {
             segment.removeFromSuperlayer()
         }
     }

@@ -8,7 +8,7 @@ extension ToolbarCheck {
     static let voiceChecks: [(String, @MainActor () async throws -> Void)] = [
         ("voice joins a recording", voiceJoins), ("voice gaps", voiceGaps), ("quick toggling", quickToggling),
         ("voice while paused", voiceWhilePaused), ("denied microphone", deniedMicrophone), ("refused key", refusedKey),
-        ("voice before Finish", voiceBeforeFinish), ("remembered choices", rememberedChoices), ("no key", noKey),
+        ("voice before Finish", voiceBeforeFinish), ("remembered voice", rememberedVoice), ("no key", noKey),
     ]
 
     static func voiceJoins() async throws {
@@ -165,21 +165,15 @@ extension ToolbarCheck {
         asking.teardown()
     }
 
-    static func rememberedChoices() async throws {
+    static func rememberedVoice() async throws {
         let rig = try VoiceRig(takes: [(speech(0.5, frequency: 0.1), 1_000)], replies: [.text("On.")])
         defer { rig.finish() }
         let (first, _, _, _) = try recording(rig, voice: false)
         first.handle(.voice)
         try await VoiceCheck.waitUntil("voice starts") { first.wantsVoice }
-        first.setVideo(true)
-        first.remember(.display(JourneyCheck.fallbackID(), region: nil), mode: .screen)
         first.teardown()
-        let next = rig.app(voice: nil)
-        next.restoreLastTarget()
-        try VoiceCheck.expect(next.wantsVoice && next.wantsVideo && next.pickMode == .screen && next.lastUsedShown,
-                              "Voice turned on in the toolbar, Video and the last mode must survive a restart")
         let (_, _, dock, _) = try recording(rig, voice: nil)
-        try VoiceCheck.expect(dock.voice.selected, "The next launch must start with voice on")
+        try VoiceCheck.expect(dock.voice.selected, "Voice turned on in the toolbar must survive a restart")
     }
 
     static func noKey() async throws {

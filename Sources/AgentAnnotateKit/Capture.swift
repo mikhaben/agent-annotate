@@ -40,13 +40,15 @@ struct DisplayArea: Equatable {
     let id: CGDirectDisplayID
     let frame: CGRect
     var name = "Display"
+    var topInset: CGFloat = 0
 
     @MainActor static var available: [Self] {
         NSScreen.screens.compactMap { screen in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
                 .uint32Value
             else { return nil }
-            return Self(id: id, frame: screen.frame, name: screen.localizedName)
+            return Self(id: id, frame: screen.frame, name: screen.localizedName,
+                        topInset: max(screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top))
         }
     }
 
@@ -110,22 +112,35 @@ struct WindowChoice: Equatable {
     var bundle: String?
 }
 
+extension WindowChoice {
+    @MainActor
+    init?(_ entry: [String: Any]) {
+        func number(_ key: CFString) -> NSNumber? { entry[key as String] as? NSNumber }
+        guard let id = number(kCGWindowNumber)?.uint32Value, let owner = number(kCGWindowOwnerPID)?.int32Value,
+              number(kCGWindowLayer)?.intValue == 0, (number(kCGWindowAlpha)?.doubleValue ?? 1) > 0,
+              (number(kCGWindowSharingState)?.uint32Value ?? 1) != CGWindowSharingType.none.rawValue,
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+              let quartz = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              quartz.width > 0, quartz.height > 0 else { return nil }
+        self.init(id: id, owner: owner, frame: NativeCapture.appKitFrame(quartz),
+                  app: entry[kCGWindowOwnerName as String] as? String ?? "Window",
+                  bundle: NSRunningApplication(processIdentifier: owner)?.bundleIdentifier)
+    }
+}
+
 @MainActor
 struct NativeCapture {
-    func windowChoices() async throws -> [WindowChoice] {
-        let catalog = try await shareableContent()
-        let windows = Dictionary(uniqueKeysWithValues: catalog.windows.map { ($0.windowID, $0) })
-        let ordered = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                 kCGNullWindowID) as? [[String: Any]] ?? []
-        return ordered.compactMap { entry in
-            guard let id = (entry[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
-                  let window = windows[id], window.windowLayer == 0,
-                  let app = window.owningApplication, !isAnnotate(app),
-                  window.frame.width > 0, window.frame.height > 0
-            else { return nil }
-            return WindowChoice(id: id, owner: app.processID, frame: appKitFrame(window.frame), app: app.applicationName,
-                                bundle: app.bundleIdentifier)
+    func windowChoices() -> [WindowChoice] {
+        let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                  kCGNullWindowID) as? [[String: Any]] ?? []
+        return onScreen.compactMap { entry in
+            guard let choice = WindowChoice(entry), !isAnnotate(choice) else { return nil }
+            return choice
         }
+    }
+
+    private func isAnnotate(_ window: WindowChoice) -> Bool {
+        window.owner == getpid() || (window.bundle != nil && window.bundle == Bundle.main.bundleIdentifier)
     }
 
     func bounds(_ target: CaptureTarget) async throws -> CGRect {
@@ -168,7 +183,7 @@ struct NativeCapture {
             }), let bounds = entry[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
             else { throw CaptureIssue.targetLost }
-            return appKitFrame(rect)
+            return Self.appKitFrame(rect)
         }
     }
 
@@ -200,7 +215,7 @@ struct NativeCapture {
             guard let window = catalog.windows.first(where: {
                 $0.windowID == id && $0.isOnScreen && $0.owningApplication?.processID == owner
             }), let app = window.owningApplication, !isAnnotate(app) else { throw CaptureIssue.targetLost }
-            let frame = appKitFrame(window.frame)
+            let frame = Self.appKitFrame(window.frame)
             if overlay != nil {
                 guard let part = CaptureGeometry.part(of: frame, on: DisplayArea.available),
                       let display = catalog.displays.first(where: { $0.displayID == part.display.id })
@@ -242,7 +257,7 @@ struct NativeCapture {
         app.processID == getpid() || app.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
-    private func appKitFrame(_ quartz: CGRect) -> CGRect {
+    static func appKitFrame(_ quartz: CGRect) -> CGRect {
         let primaryHeight = DisplayArea.available.first(where: { $0.id == CGMainDisplayID() })?
             .frame.maxY ?? 0
         return CGRect(x: quartz.minX, y: primaryHeight - quartz.maxY, width: quartz.width, height: quartz.height)

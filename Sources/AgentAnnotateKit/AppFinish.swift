@@ -466,7 +466,7 @@ extension AnnotateApp {
         session.resume()
         startVoice()
         if recording == nil { recording = makeRecordingDock() }
-        overlay?.panel.orderFrontRegardless()
+        overlay.map { presentDock($0.panel, false) }
         stretchStart = .now
         if let recording { place(recording.view, key: true) }
         startVideo()

@@ -207,6 +207,17 @@ extension ToolbarCheck {
         dock.update(session, state: DockState(notice: Notice(text: "Paused", kind: .paused)))
         try VoiceCheck.expect(pill.layer?.animation(forKey: "rise") == nil && pill.layer?.animation(forKey: "fade") != nil,
                               "Reduce Motion must leave a plain fade")
+
+        Motion.dissolve(panel)
+        let leaving = try JourneyCheck.unwrap(dock.view.window)
+        try VoiceCheck.expect(leaving !== panel && panel.contentView == nil && leaving.isVisible && leaving.ignoresMouseEvents
+                              && !leaving.canBecomeKey && leaving.frame == panel.frame,
+                              "A toolbar that leaves must fade as itself, out of the way of the pointer and the keyboard")
+        try await VoiceCheck.waitUntil("the toolbar that left is gone", seconds: 2) { !leaving.isVisible }
+        panel.contentView = dock.view
+        panel.alphaValue = 0
+        Motion.dissolve(panel)
+        try VoiceCheck.expect(panel.contentView == nil && dock.view.window == nil, "A bar a drag has hidden must not flash when the capture starts")
     }
 
     static func nothingTyped() async throws {

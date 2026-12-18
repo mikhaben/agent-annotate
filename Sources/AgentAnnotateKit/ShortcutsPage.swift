@@ -33,6 +33,8 @@ final class ShortcutField: HoverControl {
     private static let quietFont = Theme.font(Theme.textSize, .semibold)
     private static let noteFont = Theme.font(Theme.textSize - 1, .semibold)
 
+    private var empty: String { command.standard == nil ? "Not set" : "Disabled" }
+
     private enum Content {
         case tiles([String])
         case words(String, NSColor, NSFont)
@@ -45,7 +47,7 @@ final class ShortcutField: HoverControl {
             return .words("Record…", Theme.inkFaint, Self.quietFont)
         }
         if let combo { return .tiles(combo.tiles) }
-        return .words("Disabled", Theme.inkFaint, Self.quietFont)
+        return .words(empty, Theme.inkFaint, Self.quietFont)
     }
 
     private static func tileWidth(_ key: String) -> CGFloat {
@@ -67,7 +69,7 @@ final class ShortcutField: HoverControl {
     private func changed() {
         invalidateIntrinsicContentSize()
         needsDisplay = true
-        let keys = combo.map { $0.tiles.joined(separator: " ") } ?? "Disabled"
+        let keys = combo.map { $0.tiles.joined(separator: " ") } ?? empty
         setAccessibilityLabel(recording == nil ? "Change \(command.name) shortcut, \(keys)" : "Recording \(command.name) shortcut")
         setAccessibilityValue(recording?.note)
     }
@@ -160,7 +162,7 @@ final class ShortcutRow {
         let active = recording != nil
         hint.isHidden = !active || recording?.taken != nil
         reassign.isHidden = recording?.taken == nil
-        reset.isHidden = active || !changed
+        reset.isHidden = active || !changed || command.standard == nil
         remove.isHidden = active || combo == nil
         view.detailLabel?.stringValue = failed ? Self.failure : command.hint ?? ""
         view.detailLabel?.textColor = failed ? Theme.attentionInk : Theme.inkFaint
@@ -200,7 +202,7 @@ final class ShortcutsPage: SettingsPage {
             let command = row.command
             row.update(shortcuts.combo(command), changed: shortcuts.isChanged(command),
                        recording: recording?.command == command ? recording : nil,
-                       failed: command == .open && app.hotKeyFailed)
+                       failed: app.failedHotKeys.contains(command))
         }
     }
 
@@ -287,8 +289,8 @@ final class ShortcutsPage: SettingsPage {
     }
 
     func reset(_ command: Command) {
-        if app.shortcuts.owner(of: command.standard, except: command) != nil {
-            start(command, taken: command.standard)
+        if let standard = command.standard, app.shortcuts.owner(of: standard, except: command) != nil {
+            start(command, taken: standard)
             refresh()
         } else {
             update { $0.custom[command] = nil }
