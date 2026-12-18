@@ -289,6 +289,8 @@ final class VoiceRig {
     var quitQuestions: [String] = []
     var refusesClipboard = false
     let refusingBoard = RefusingPasteboard.withUniqueName()
+    var store: SessionStore?
+    var revealed: [URL] = []
     var holdingAccess = false
     var accessRequests = 0
     var inputs = 0
@@ -432,7 +434,8 @@ final class VoiceRig {
            }, askQuit: { [unowned self] message, detail in
                quitQuestions.append(message + " " + detail)
                return quitChoice
-           }, hotKeys: hotKeys, archive: archive)
+           }, hotKeys: hotKeys, archive: store ?? archive,
+           reveal: { [unowned self] in revealed += $0 })
         return AnnotateApp(pasteboard: { [unowned self] in refusesClipboard ? refusingBoard : pasteboard },
                            presentDock: presentDock, environment: environment)
     }

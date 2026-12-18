@@ -20,7 +20,7 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Where it lives
 
-- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L228): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L168) routes keys through the current [Shortcuts](shortcuts.md).
+- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L228): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L171) routes keys through the current [Shortcuts](shortcuts.md).
 - [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L38) and [SelectionView](../../Sources/AgentAnnotateKit/Picker.swift#L96): picker controls and the window and region selection overlay with its dimming.
 - [RecordingDock](../../Sources/AgentAnnotateKit/RecordingDock.swift#L110): the recording toolbar, the captures stack and the microphone level.
 - [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L119) and [DimPanel](../../Sources/AgentAnnotateKit/Overlay.swift#L184): the drawing surface and the dim outside the target.

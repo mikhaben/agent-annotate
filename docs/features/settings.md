@@ -1,6 +1,6 @@
 # Settings
 
-`Settings… ⌘,` in the menu bar item opens one dark window with the app icon and name above a sidebar of sections. It reopens on the last section used. This page covers the window, General, Providers and Links; [Transformations](transformations.md) and [Shortcuts](shortcuts.md) cover their own sections. The sidebar follows the case order of `SettingsSection`, which leaves the first slot to History.
+`Settings… ⌘,` in the menu bar item opens one dark window with the app icon and name above a sidebar of sections. It reopens on the last section used. This page covers the window, General, Providers and Links; [History](history.md), [Transformations](transformations.md) and [Shortcuts](shortcuts.md) cover their own sections. The sidebar follows the case order of `SettingsSection`, History first.
 
 ## Sub-features
 
@@ -13,13 +13,13 @@
 
 - Menu bar item `Settings…` or ⌘, while the menu is open.
 - General's `Open Providers` and the toolbar's `Open Providers` after a refused key open Providers.
-- Sidebar items by accessibility label: `General`, `Providers`, `Transformations`, `Shortcuts`, `Links`.
+- Sidebar items by accessibility label: `History`, `General`, `Providers`, `Transformations`, `Shortcuts`, `Links`.
 - Provider rows: `Add key`, the key field, `Save`, `Replace`, `Remove <Provider>`.
 
 ## Where it lives
 
-- [SettingsWindow](../../Sources/AgentAnnotateKit/SettingsWindow.swift#L72): the window, sidebar, remembered section and dialog host.
-- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L8) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L199): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L141) opens it on the display whose menu bar was clicked.
+- [SettingsWindow](../../Sources/AgentAnnotateKit/SettingsWindow.swift#L74): the window, sidebar, remembered section and dialog host.
+- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L8) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L200): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L142) opens it on the display whose menu bar was clicked.
 - [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29), [PermissionRow](../../Sources/AgentAnnotateKit/SettingsPages.swift#L10) and [LinksPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L156).
 - [Provider](../../Sources/AgentAnnotateKit/Providers.swift#L14): the provider list, key accounts, masking, voice and text models, transcriber routes and verification.
 - [ProviderKeys](../../Sources/AgentAnnotateKit/ProviderKeys.swift#L4) and [ProvidersPage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L155): key states, verification, refusals, Remove, and the Providers section.

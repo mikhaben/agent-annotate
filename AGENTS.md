@@ -2,7 +2,7 @@
 
 ## North star
 
-Annotate is a standalone Mac app for marking up the screen and handing the result to a coding agent: annotated screenshots, typed instructions and spoken notes, delivered through the clipboard. It knows nothing about any agent host. A host reaches it only by opening `agent-annotate://capture` and reading what Finish puts on the pasteboard. History keeps each finished session on this Mac, with its screenshots, video, voice audio, transcript, typed text and copied result, for 30 days by default or 7 or 30 days as set in General, and nothing in it is uploaded. The only things that leave the Mac over the network are a provider key sent to its provider for verification when the user saves it, voice audio sent to the chosen provider for transcription while Voice is on, and transcribed text sent to the chosen text provider when the user has set up transformations.
+Annotate is a standalone Mac app for marking up the screen and handing the result to a coding agent: annotated screenshots, typed instructions and spoken notes, delivered through the clipboard. It knows nothing about any agent host. A host reaches it only by opening `agent-annotate://capture` and reading what Finish puts on the pasteboard. History keeps each finished session on this Mac, with its screenshots, video, voice audio, transcript, typed text and copied result, for 30 days by default, or 7 if the user chooses, then moves it to the Trash, and nothing in it is uploaded. The only things that leave the Mac over the network are a provider key sent to its provider for verification when the user saves it, voice audio sent to the chosen provider for transcription while Voice is on or when the user chooses Transcribe again in History, and transcribed text sent to the chosen text provider when the user has set up transformations.
 
 ## Orientation
 
@@ -16,7 +16,7 @@ Annotate is a standalone Mac app for marking up the screen and handing the resul
 
 - Keep every host's name out of this repository, including docs, tests and fixtures. The connector that pairs this app with a host lives in its own repository.
 - Never turn a failure, refusal, cutoff or missing result into a silent empty success, and never close or clear a session that still holds unsaved video, untranscribed audio or a failed take. Show it instead: a dock notice, review with Retry, or Save video and Discard.
-- Fixtures and checks never open an audio device, read or write the Keychain, make a network request, write the general pasteboard, capture the screen, register a global hot key, request a permission or launch the app bundle. Go through the seams in [AnnotateApp.init](Sources/AgentAnnotateKit/App.swift#L75) and [AppEnvironment](Sources/AgentAnnotateKit/Environment.swift#L6) and use synthetic frames.
+- Fixtures and checks never open an audio device, read or write the Keychain, make a network request, write the general pasteboard, capture the screen, register a global hot key, request a permission, launch the app bundle, or write Application Support or the Trash. History uses a `SessionStore` rooted under `build/`. Go through the seams in [AnnotateApp.init](Sources/AgentAnnotateKit/App.swift#L77) and [AppEnvironment](Sources/AgentAnnotateKit/Environment.swift#L6) and use synthetic frames.
 - `make` and `make bundle` sign with the owner's Apple Development identity, or ad hoc on a machine without one. Agents run `make check` or `make fixture`, which never sign.
 
 ## Checks

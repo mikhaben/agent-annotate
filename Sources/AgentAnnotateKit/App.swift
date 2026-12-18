@@ -69,8 +69,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var ticker: Task<Void, Never>?
     var spaceHeld = false
     var quitReply: ((Bool) -> Void)?
-    lazy var showViewer: ([Data], Int) -> Void = { [weak self] _, _ in self?.showReview() }
-    lazy var showHistory: () -> Void = { [weak self] in self?.showSettings() }
+    var showViewer: (_ screenshots: [Data], _ index: Int) -> Void = { _, _ in }
+    var showHistory: () -> Void = {}
+    lazy var history = makeHistory()
+    var viewer: SessionViewer?
 
     init(pasteboard: @escaping () -> NSPasteboard = { .general },
          presentDock: @escaping (OverlayPanel, Bool) -> Void = { panel, key in
@@ -97,7 +99,6 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     static let voiceDefaultsKey = "voiceEnabled"
     static let videoDefaultsKey = "videoEnabled"
     static let dimDefaultsKey = "dimOutsideCapture"
-    static let retentionDefaultsKey = "sessionRetentionDays"
 
     var dimsOutside: Bool { environment.defaults.object(forKey: Self.dimDefaultsKey) as? Bool ?? true }
 
@@ -109,6 +110,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         monitorTermination()
         NSApp.mainMenu = Self.makeMainMenu()
         installStatusMenu()
+        installHistory()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification,
                                                object: nil)
@@ -141,6 +143,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         teardown()
+        history?.stop()
         environment.hotKeys.unregister()
     }
 

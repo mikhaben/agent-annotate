@@ -46,3 +46,4 @@ Automated: `make check`; `make fixture` for the offscreen render.
 - When nothing would be copied (no screenshots, no instructions, no spoken words), Finish leaves the clipboard untouched and says `Nothing captured yet` or `No speech heard`.
 - A failed voice take stops Finish above the toolbar; a failed transformation opens review. See [voice notes](voice-notes.md) and [transformations](transformations.md).
 - The session closes only once History has it, or once nothing would be lost by closing. Quit waits for a save in flight.
+- Each finished session is also kept in [History](history.md), where its row and `Copy session` copy the same result again.

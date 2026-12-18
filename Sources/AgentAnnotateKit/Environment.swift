@@ -19,6 +19,7 @@ struct AppEnvironment {
     var askQuit: (String, String) -> QuitChoice
     var hotKeys: any HotKeys
     var archive: any SessionArchive
+    var reveal: ([URL]) -> Void
 
     static var live: AppEnvironment {
         AppEnvironment(
@@ -46,6 +47,7 @@ struct AppEnvironment {
             pasteBack: { await LivePaste.paste(into: $0) },
             askQuit: { LivePaste.askQuit($0, $1) },
             hotKeys: CarbonHotKeys(),
-            archive: UnavailableSessionArchive())
+            archive: SessionStore.live(),
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting($0) })
     }
 }

@@ -21,7 +21,7 @@ A user picks Video in the picker to record a movie of the target beside the scre
 
 - [SilentVideo](../../Sources/AgentAnnotateKit/Video.swift#L6) and [save](../../Sources/AgentAnnotateKit/Video.swift#L68): clips, the joined movie with its soundtrack, and the scratch directory.
 - [composeMovie](../../Sources/AgentAnnotateKit/AppFinish.swift#L214): builds `Session.mov` with the voice samples at Finish.
-- [startVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L290) and [NativeCapture.resolve](../../Sources/AgentAnnotateKit/Capture.swift#L105): the stream filter that includes the overlay.
+- [startVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L290) and [NativeCapture.resolve](../../Sources/AgentAnnotateKit/Capture.swift#L166): the stream filter that includes the overlay.
 - [saveVideo](../../Sources/AgentAnnotateKit/AppFinish.swift#L483): the save panel when History refused the movie.
 
 ## How to prove it

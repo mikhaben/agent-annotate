@@ -23,8 +23,8 @@ A user turns Voice on in the picker and talks while marking. Each recording stre
 
 - [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L75): the one serial driver that starts, gates, stops and collects takes and runs transcription.
 - [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L14): turns an engine failure into the message and action the toolbar shows.
-- [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so upload audio is never written to disk.
-- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L59) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
+- [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
+- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L60) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
 - [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L142): the failed-take notice and its actions.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L51) and [plan](../../src/notes.rs#L33): the text format and the Rust rule that assigns timed words to screenshots.

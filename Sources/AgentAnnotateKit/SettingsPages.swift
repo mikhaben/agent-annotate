@@ -75,7 +75,7 @@ final class GeneralPage: SettingsPage {
         }
         keep.picked = { [weak app] value in
             guard let days = Int(value) else { return }
-            app?.environment.defaults.set(days, forKey: AnnotateApp.retentionDefaultsKey)
+            app?.environment.defaults.set(days, forKey: HistoryKeeper.retentionDefaultsKey)
         }
         provider.picked = { [weak app] value in
             guard let app, let chosen = Provider(rawValue: value) else { return }
@@ -88,7 +88,7 @@ final class GeneralPage: SettingsPage {
     }
 
     var retentionDays: Int {
-        let stored = app.environment.defaults.integer(forKey: AnnotateApp.retentionDefaultsKey)
+        let stored = app.environment.defaults.integer(forKey: HistoryKeeper.retentionDefaultsKey)
         return Self.retentionChoices.contains(stored) ? stored : 30
     }
 

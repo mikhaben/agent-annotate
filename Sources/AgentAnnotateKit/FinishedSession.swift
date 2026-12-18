@@ -6,7 +6,7 @@ struct FinishedSession {
         let sampleRate: Double
         let transcript: String?
         let screenshot: Int?
-        var timing: TakeTiming = TakeTiming()
+        var timing = TakeTiming()
     }
 
     let startedAt: Date

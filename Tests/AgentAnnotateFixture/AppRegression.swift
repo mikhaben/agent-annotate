@@ -473,7 +473,13 @@ extension AnnotateApp {
                    "5 · Return while asking must keep the session, not finish it")
         try expect(app.key(event) && app.askingDiscard && app.key(event) && !app.askingDiscard && app.session === session,
                    "5 · A second Escape must keep the session")
+        app.installHistory()
         try button("Captures", in: recording.view).performClick(nil)
+        try expect(app.viewer?.isOpen == true && app.review == nil && session.phase == .recording,
+                   "5 · The captures stack must open the viewer and keep recording")
+        try expect(app.viewer?.key(event) == true && app.viewer?.isOpen == false && app.session === session && !app.askingDiscard,
+                   "5 · Escape in the viewer must close only the viewer")
+        app.showReview()
         guard let review = app.review,
               let editor = allSubviews(of: review.view).compactMap({ $0 as? NSTextView }).first(where: \.isEditable) else {
             throw AppRegressionFailure.check("5 · The review instructions editor is missing")

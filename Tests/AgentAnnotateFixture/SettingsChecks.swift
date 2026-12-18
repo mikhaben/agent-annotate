@@ -227,8 +227,8 @@ extension AnnotateApp {
         let app = rig.app(voice: false)
         let page = try SettingsCheck.general(app)
         let general = page.view
-        try VoiceCheck.expect(SettingsSection.allCases.map(\.title) == ["General", "Providers", "Transformations", "Shortcuts", "Links"],
-                              "Voice settings live in General, so the sidebar has no Voice section")
+        try VoiceCheck.expect(SettingsSection.allCases.map(\.title) == ["History", "General", "Providers", "Transformations", "Shortcuts", "Links"],
+                              "History comes first, and Voice settings live in General, not in their own section")
         try VoiceCheck.expect(page.whenFinished.selection == "copy" && app.finishDestination == .copy
                               && SettingsCheck.hidden(page.accessibility.row),
                               "When finished starts at Copy to clipboard and hides Accessibility")
@@ -251,7 +251,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(page.keep.selection == "30" && page.keep.options.map(\.label) == ["7 days", "30 days"],
                               "Keep sessions offers 7 or 30 days and starts at 30")
         page.keep.choose("7")
-        try VoiceCheck.expect(rig.defaults.integer(forKey: AnnotateApp.retentionDefaultsKey) == 7,
+        try VoiceCheck.expect(rig.defaults.integer(forKey: HistoryKeeper.retentionDefaultsKey) == 7,
                               "Keep sessions must store the days History reads")
         app.setVideo(true)
         app.teardown()
@@ -308,6 +308,7 @@ extension AnnotateApp {
         shortcuts.stop()
         app.settings?.window.close()
         try await exportDockStates(directory)
+        try await exportHistory(directory)
     }
 
     private static func exportDockStates(_ directory: String) async throws {

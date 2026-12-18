@@ -142,7 +142,7 @@ class HoverControl: NSControl {
 }
 
 final class TileButton: HoverControl {
-    enum Style { case plain, primary, remove, icon, danger }
+    enum Style { case plain, primary, remove, icon, danger, ghost }
 
     var title: String { didSet { invalidateIntrinsicContentSize(); needsDisplay = true; setAccessibilityLabel(title) } }
     var glyph: Glyph? { didSet { needsDisplay = true } }
@@ -195,6 +195,8 @@ final class TileButton: HoverControl {
         case .danger:
             fill = live ? Theme.tile : .clear
             ink = live ? Theme.attention : Theme.inkSoft
+        case .ghost:
+            fill = live ? Theme.tile : .clear
         }
         let opacity: CGFloat = isEnabled ? 1 : (iconOnly ? 0.3 : 0.4)
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
@@ -388,16 +390,21 @@ func page(_ title: String, trailing: NSView? = nil, _ groups: [NSView]) -> NSSta
 
 final class Toast: Surface {
     private let message = text("", weight: .semibold)
+    private let icon = GlyphView(.alert, color: Theme.attentionInk)
     private var undo: (() -> Void)?
     private var timer: Task<Void, Never>?
+    private let button = TileButton("Undo", height: 30) {}
 
     init() {
         super.init(fill: Theme.dockBackground, radius: Theme.controlRadius + 6, ring: Theme.selectionRing)
         isHidden = true
         message.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         message.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
-        let button = TileButton("Undo", height: 30) { [weak self] in self?.runUndo() }
-        pin(stack([message, button], spacing: 14), inside: self, insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 8))
+        message.lineBreakMode = .byWordWrapping
+        message.maximumNumberOfLines = 3
+        button.onPress = { [weak self] in self?.runUndo() }
+        icon.isHidden = true
+        pin(stack([icon, message, button], spacing: 14), inside: self, insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 8))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Undo")
@@ -407,13 +414,27 @@ final class Toast: Surface {
 
     var visibleText: String? { isHidden ? nil : message.stringValue }
 
+    var actionTitle: String? { isHidden || button.isHidden ? nil : button.title }
+
     func show(_ text: String, undo: @escaping () -> Void) {
+        show(text, action: "Undo", lasts: .seconds(5), perform: undo)
+    }
+
+    func show(_ text: String, action: String?, alert: Bool = false, lasts: Duration?, perform: (() -> Void)?) {
         message.stringValue = text
-        self.undo = undo
+        message.textColor = alert ? Theme.attentionInk : Theme.ink
+        icon.isHidden = !alert
+        button.title = action ?? ""
+        button.identifier = NSUserInterfaceItemIdentifier(action ?? "")
+        button.isHidden = action == nil
+        setAccessibilityLabel(action ?? text)
+        undo = perform
         isHidden = false
         timer?.cancel()
+        timer = nil
+        guard let lasts else { return }
         timer = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            do { try await Task.sleep(for: lasts) } catch { return }
             self?.dismiss()
         }
     }
