@@ -39,6 +39,7 @@ struct SessionManifest: Codable, Equatable {
     var voiceAudio: [Take] { voice.filter { $0.file != nil } }
     var untranscribed: Bool { voice.contains { $0.transcript == nil } }
     var hasVoice: Bool { !voice.isEmpty }
+    var canCopy: Bool { !copiedText.isEmpty || !screenshots.isEmpty }
 
     var shotTimes: [NotesShot] { notesShots.map { NotesShot(captured: $0.captured, kept: $0.kept) } }
 

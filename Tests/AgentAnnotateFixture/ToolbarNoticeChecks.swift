@@ -1,0 +1,223 @@
+@testable import AgentAnnotateKit
+import AppKit
+import Carbon.HIToolbox
+
+@MainActor
+extension ToolbarCheck {
+    static let noticeChecks: [(String, @MainActor () async throws -> Void)] = [
+        ("Clear marks", clearMarks), ("countdowns", countdowns), ("removed screenshot", removedScreenshot),
+        ("preview size", previewSize), ("preview closes", previewCloses), ("fades", fades), ("nothing typed", nothingTyped),
+    ]
+
+    static func clearMarks() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig)
+        app.handle(.tool(.eraser))
+        try VoiceCheck.expect(!dock.offersClear, "Clear must stay away with nothing to clear")
+        app.handle(.tool(.pen))
+        await line(session, y: 100)
+        await line(session, y: 140)
+        try VoiceCheck.expect(!dock.offersClear && dock.noticeText == nil, "Clear must wait for the Eraser")
+        app.handle(.tool(.eraser))
+        dock.view.frame = CGRect(origin: .zero, size: dock.view.fittingSize)
+        dock.view.layoutSubtreeIfNeeded()
+        let clear = try SettingsCheck.control("Clear marks on this screen", in: dock.view, as: TileButton.self)
+        let eraser = try VoiceCheck.button("Eraser", in: dock.view)
+        let at = clear.convert(clear.bounds, to: dock.view)
+        let under = eraser.convert(eraser.bounds, to: dock.view)
+        try VoiceCheck.expect(abs(at.midX - under.midX) < 1 && at.minY >= under.maxY && at.minY - under.maxY < 24
+                              && at.width <= 30 && clear.toolTip == "Clear marks on this screen" && dock.noticeText == nil,
+                              "Clear must be one small button right above the Eraser, got \(at) over \(under)")
+        clear.press()
+        try VoiceCheck.expect(session.marks.count == 0 && !dock.offersClear && dock.noticeText == "Cleared 2 marks"
+                              && dock.noticeActions == ["Undo"] && dock.noticeCountdown == "5",
+                              "Clearing must say how many marks went and count down from 5, got \(dock.noticeText ?? "nil") \(dock.noticeCountdown ?? "nil")")
+        try await VoiceCheck.waitUntil("the countdown reaches 4", seconds: 3) { dock.noticeCountdown == "4" }
+        app.undoClear()
+        try VoiceCheck.expect(session.marks.count == 2 && session.visibleMarks.count == 2 && dock.noticeText == nil, "Undo must bring both marks back")
+        app.clearScreen()
+        app.handle(.tool(.pen))
+        await line(session, y: 180)
+        try VoiceCheck.expect(dock.noticeText == nil, "A new mark must end the notice, so its Undo can't take the wrong one")
+        app.clearScreen()
+        try await VoiceCheck.waitUntil("the notice leaves after the countdown", seconds: 8) { dock.noticeText == nil }
+        try VoiceCheck.expect(session.marks.count == 0 && app.cleared == nil, "The marks must stay cleared")
+        app.teardown()
+    }
+
+    static func hover(_ view: NSView, _ on: Bool) throws {
+        guard let watch = view.trackingAreas.compactMap({ $0.owner as? HoverWatch }).first,
+              let event = NSEvent.enterExitEvent(with: on ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                 windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
+        else { throw VoiceFailure(message: "The notice does not watch the pointer") }
+        if on { watch.mouseEntered(with: event) } else { watch.mouseExited(with: event) }
+    }
+
+    static func countdowns() async throws {
+        var over = 0
+        let pill = NoticePill()
+        let countdown = Countdown(.milliseconds(1500)) { over += 1 }
+        var seen: [String] = []
+        pill.show(Notice(text: "Cleared 1 mark", countdown: countdown))
+        try VoiceCheck.expect(pill.countdown.shown == "2", "A 1.5 second window must start at 2")
+        try hover(pill, true)
+        try await Task.sleep(for: .milliseconds(1700))
+        try VoiceCheck.expect(pill.countdown.shown == "2" && over == 0, "Hovering must hold the countdown")
+        try hover(pill, false)
+        while over == 0 {
+            if let now = pill.countdown.shown, seen.last != now { seen.append(now) }
+            try await Task.sleep(for: .milliseconds(5))
+            try VoiceCheck.expect(seen.count < 4, "The countdown ran wrong: \(seen)")
+        }
+        try VoiceCheck.expect(seen == ["2", "1"] && over == 1, "The countdown must step down once a second part, got \(seen)")
+
+        let root = try HistoryCheck.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let app = HistoryCheck.app(rig, root: root)
+        let keeper = try JourneyCheck.unwrap(app.history)
+        defer { keeper.stop() }
+        try await HistoryUI.seed(keeper.store)
+        let page = try HistoryUI.page(app)
+        let toast = try JourneyCheck.unwrap(app.settings?.toast)
+        page.delete(page.sessions[0].id, reopen: false)
+        try VoiceCheck.expect(toast.visibleText == "Session deleted" && toast.countdownText == "6", "A deleted session must count its 6 seconds down")
+        toast.runUndo()
+        keeper.undoWindow = .milliseconds(300)
+        page.delete(page.sessions[0].id, reopen: false)
+        try hover(toast, true)
+        try await Task.sleep(for: .milliseconds(700))
+        try VoiceCheck.expect(keeper.pendingDeletions.count == 1 && toast.visibleText != nil,
+                              "Hovering the notice must hold the deletion itself, not only the number")
+        try hover(toast, false)
+        try await VoiceCheck.waitUntil("the deletion runs", seconds: 3) { keeper.pendingDeletions.isEmpty }
+        try VoiceCheck.expect(toast.visibleText == nil, "The notice must leave with its Undo")
+        keeper.undoWindow = .milliseconds(300)
+        page.delete(page.sessions[0].id, reopen: false)
+        try hover(toast, true)
+        app.settings?.window.close()
+        try await VoiceCheck.waitUntil("closing Settings lets the held deletion go on", seconds: 3) { keeper.pendingDeletions.isEmpty }
+    }
+
+    static func removedScreenshot() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let (app, session, _, _) = try recording(rig)
+        await line(session, y: 100)
+        app.showReview()
+        let review = try JourneyCheck.unwrap(app.review)
+        try VoiceCheck.button("Remove screenshot", in: review.view).performClick(nil)
+        try VoiceCheck.expect(review.canUndoRemoval && review.removalCountdown == "5", "A removed screenshot must count its Undo down")
+        try await VoiceCheck.waitUntil("the removal notice leaves", seconds: 8) { review.messageText == nil }
+        try VoiceCheck.expect(!review.canUndoRemoval, "Undo must leave with its notice")
+        app.teardown()
+    }
+
+    static func previewSize() throws {
+        let area = CGRect(x: 0, y: 0, width: 1512, height: 945)
+        let dock = CGRect(x: 430, y: 26, width: 652, height: 49)
+        for shot in [CGSize(width: 1512, height: 982), CGSize(width: 300, height: 200), CGSize(width: 500, height: 2400)] {
+            let frame = SessionViewer.frame(for: [shot], live: true, reading: 0, in: area, home: dock)
+            try VoiceCheck.expect(frame.width <= area.width * 0.6 + 1 && frame.height <= area.height * 0.6 + 1
+                                  && frame.minY >= dock.maxY && abs(frame.midX - dock.midX) <= 1,
+                                  "The preview must float above the toolbar within 60% of the display, got \(frame) for \(shot)")
+        }
+        let small = SessionViewer.frame(for: [CGSize(width: 500, height: 300)], live: true, reading: 0, in: area, home: dock)
+        try VoiceCheck.expect(small.width == 524 && small.height == 362, "A small screenshot must get a panel its own size, got \(small)")
+        let settings = CGRect(x: 300, y: 150, width: 860, height: 640)
+        let stored = SessionViewer.frame(for: [CGSize(width: 1512, height: 982)], live: false, reading: 152, in: area, home: settings)
+        try VoiceCheck.expect(area.contains(stored) && stored.width < area.width * 0.9 && stored.height < area.height * 0.9
+                              && abs(stored.midX - settings.midX) <= 1,
+                              "The History viewer must sit over Settings and never fill the screen, got \(stored)")
+    }
+
+    static func previewCloses() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig)
+        app.installHistory()
+        await line(session, y: 100)
+        app.handle(.viewer)
+        let viewer = try JourneyCheck.unwrap(app.viewer)
+        try VoiceCheck.expect(viewer.isOpen && viewer.isLive && session.phase == .recording, "Captures must open the preview while recording goes on")
+        app.handle(.viewer)
+        try VoiceCheck.expect(!viewer.isOpen, "Captures must close an open preview")
+        let ways: [(String, Bool, (SessionViewer) throws -> Void)] = [
+            ("Esc", false, { _ = $0.key(try VoiceCheck.escape()) }),
+            ("×", false, { $0.closeButton.press() }),
+            ("a click outside", false, { viewer in
+                try VoiceCheck.expect(viewer.clicked(in: nil, at: .zero), "The click that closes the preview must not also draw")
+            }),
+            ("a tool key", true, { _ = $0.key(try ShortcutCheck.event(kVK_ANSI_A, "a")) }),
+            ("a toolbar button", true, { _ in try VoiceCheck.button("Arrow", in: dock.view).performClick(nil) }),
+        ]
+        for (name, arms, close) in ways {
+            app.handle(.tool(.pen))
+            app.handle(.viewer)
+            try VoiceCheck.expect(viewer.isOpen && !viewer.clicked(in: viewer.panel, at: .zero) && viewer.isOpen,
+                                  "A click inside must keep the preview open before \(name)")
+            try close(viewer)
+            try VoiceCheck.expect(!viewer.isOpen && app.session === session && !app.askingDiscard
+                                  && session.tool == (arms ? .arrow : .pen),
+                                  "\(name) must close only the preview, leaving \(session.tool?.name ?? "nil")")
+            await line(session, y: 140)
+            try VoiceCheck.expect(session.visibleMarks.last?.points.first?.y == 140, "Drawing must go on once the preview closes")
+        }
+        app.handle(.viewer)
+        app.showReview()
+        try VoiceCheck.expect(!viewer.isOpen && session.phase == .review, "Review must close the preview")
+        app.teardown()
+    }
+
+    static func fades() async throws {
+        let panel = OverlayPanel(frame: CGRect(x: -20_000, y: -20_000, width: 900, height: 200))
+        let dock = RecordingDock(video: false) { _ in }
+        panel.contentView = dock.view
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let session = try steady(rig)
+        var resized = 0
+        dock.resized = { resized += 1 }
+        dock.update(session, state: DockState(notice: Notice(text: "Paused", kind: .paused)))
+        let pill = try JourneyCheck.unwrap(VoiceCheck.subviews(of: dock.view).compactMap { $0 as? NoticePill }.first)
+        try VoiceCheck.expect(!pill.isHidden && pill.layer?.animation(forKey: "fade") != nil, "A notice must fade in")
+        dock.update(session, state: DockState())
+        try VoiceCheck.expect(dock.noticeText == nil && !pill.isHidden && pill.hitTest(CGPoint(x: pill.frame.midX, y: pill.frame.midY)) == nil,
+                              "A notice must fade out, already gone for clicks and VoiceOver")
+        dock.update(session, state: DockState(notice: Notice(text: "Back")))
+        try await Task.sleep(for: .milliseconds(400))
+        try VoiceCheck.expect(!pill.isHidden && pill.alphaValue == 1 && resized == 0, "A notice that returns during its fade must stay")
+        dock.update(session, state: DockState())
+        try await VoiceCheck.waitUntil("the notice gives its room back", seconds: 2) { pill.isHidden && resized == 1 }
+
+        let still = Motion.reduced
+        defer { Motion.reduced = still }
+        Motion.reduced = { true }
+        dock.update(session, state: DockState(notice: Notice(text: "Paused", kind: .paused)))
+        try VoiceCheck.expect(pill.layer?.animation(forKey: "rise") == nil && pill.layer?.animation(forKey: "fade") != nil,
+                              "Reduce Motion must leave a plain fade")
+    }
+
+    static func nothingTyped() async throws {
+        let root = try HistoryCheck.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let app = HistoryCheck.app(rig, root: root)
+        let keeper = try JourneyCheck.unwrap(app.history)
+        defer { keeper.stop() }
+        try await keeper.store.save(try HistoryCheck.session(started: .now))
+        let page = try HistoryUI.page(app)
+        page.open(page.sessions[0].id)
+        let view = try HistoryUI.view(app)
+        try VoiceCheck.expect(!SettingsCheck.shows("Text", in: view) && !SettingsCheck.shows("Nothing was typed or said.", in: view)
+                              && (try? SettingsCheck.control("Copy text", in: view, as: TileButton.self)) == nil
+                              && SettingsCheck.shows("Screenshots", in: view),
+                              "A session with no words must show no Text section and no Copy text")
+        app.settings?.window.close()
+    }
+}

@@ -4,6 +4,13 @@ import Carbon
 
 @MainActor
 enum HistoryUI {
+    static func viewerFrame(_ shots: [CGSize], live: Bool) -> CGRect {
+        let area = CGRect(x: 0, y: 0, width: 1440, height: 860)
+        let home = live ? CGRect(x: 400, y: 26, width: 640, height: 49) : CGRect(x: 320, y: 120, width: 800, height: 620)
+        return SessionViewer.frame(for: shots, live: live,
+                                   reading: live ? 0 : SessionViewer.wordsHeight + SessionViewer.barHeight, in: area, home: home)
+    }
+
     static func page(_ app: AnnotateApp) throws -> HistoryPage {
         _ = try SettingsCheck.open(app, .history)
         guard let page = app.settings?.page as? HistoryPage else { throw VoiceFailure(message: "History did not open") }
@@ -255,8 +262,8 @@ extension AnnotateApp {
         app.showViewer(shots, 1)
         guard let viewer = app.viewer else { throw VoiceFailure(message: "The captures stack did not open the viewer") }
         try HistoryCheck.expect(viewer.isOpen && viewer.counter.stringValue == "Screenshot 2 of 2", "The viewer must open on the clicked capture")
-        try HistoryCheck.expect(viewer.words.stringValue == SessionViewer.pendingWords && viewer.finder.isHidden && viewer.transcribe.isHidden,
-                                "While recording the viewer shows images only and says the words come at the finish")
+        try HistoryCheck.expect(viewer.words.stringValue.isEmpty && viewer.wordsScroll.bounds.height == 0 && viewer.finder.isHidden && viewer.transcribe.isHidden,
+                                "While recording the preview shows images only")
         _ = viewer.key(try VoiceCheck.key(UInt16(kVK_LeftArrow), ""))
         try HistoryCheck.expect(viewer.index == 0 && viewer.back.isEnabled == false, "← must step back and stop at the first image")
         _ = viewer.key(try VoiceCheck.key(UInt16(kVK_Escape), "\u{1b}"))
@@ -288,7 +295,7 @@ extension AnnotateApp {
         app.openStoredViewer(unplaced, at: 1)
         try HistoryCheck.expect(viewer.words.stringValue == long, "Unplaced words must show whole, not as silence: \(viewer.words.stringValue)")
         guard let content = viewer.panel.contentView else { throw VoiceFailure(message: "The viewer has no content") }
-        viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+        viewer.panel.setFrame(HistoryUI.viewerFrame([CGSize(width: 800, height: 500)], live: false), display: false)
         content.layoutSubtreeIfNeeded()
         let needed = viewer.words.sizeThatFits(NSSize(width: viewer.words.bounds.width, height: .greatestFiniteMagnitude)).height
         try HistoryCheck.expect(viewer.words.bounds.height >= needed && viewer.wordsScroll.bounds.height < needed
@@ -322,17 +329,17 @@ extension AnnotateApp {
         app.settings?.toast.dismiss()
         app.openStoredViewer(voiced, at: 0)
         if let viewer = app.viewer, let content = viewer.panel.contentView {
-            viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+            viewer.panel.setFrame(HistoryUI.viewerFrame([CGSize(width: 900, height: 560)], live: false), display: false)
             try SettingsCheck.png(content, to: directory + "/viewer-history.png")
             viewer.close()
             app.showViewer(try [HistoryCheck.png(0.2, width: 1280, height: 800), HistoryCheck.png(0.7, width: 1280, height: 800)], 0)
-            viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+            viewer.panel.setFrame(HistoryUI.viewerFrame([CGSize(width: 1280, height: 800)], live: true), display: false)
             try SettingsCheck.png(content, to: directory + "/viewer-live.png")
             viewer.close()
             try await keeper.store.save(try HistoryUI.unplaced(started: Date(timeIntervalSinceNow: -3000)))
             if let unplaced = keeper.store.sessions().first(where: { $0.title == "Unplaced" }) {
                 app.openStoredViewer(unplaced, at: 1)
-                viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+                viewer.panel.setFrame(HistoryUI.viewerFrame([CGSize(width: 900, height: 560)], live: false), display: false)
                 try SettingsCheck.png(content, to: directory + "/viewer-unplaced.png")
                 viewer.close()
                 try keeper.store.remove(unplaced.id)

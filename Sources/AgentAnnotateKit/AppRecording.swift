@@ -41,11 +41,16 @@ extension AnnotateApp {
     func makeRecordingDock() -> RecordingDock {
         let dock = RecordingDock(video: video != nil) { [weak self] action in self?.handle(action) }
         dock.setShortcuts(shortcuts)
+        dock.resized = { [weak self, weak dock] in
+            guard let self, let dock, self.dock.contentView === dock.view else { return }
+            place(dock.view)
+        }
         return dock
     }
 
     func updateSession() {
         guard let session else { return }
+        if let cleared, cleared.revision != session.marks.revision { forgetCleared() }
         voice?.set(voiceMode)
         session.spoken = voice?.spoken ?? []
         overlay?.update(session)
@@ -69,7 +74,7 @@ extension AnnotateApp {
 
     func updateDim() {
         guard let session, let dim else { return }
-        guard !askingQuit else {
+        guard !askingQuit, !steppedAside else {
             dim.hide()
             return
         }
@@ -84,8 +89,8 @@ extension AnnotateApp {
     }
 
     var dockState: DockState {
-        DockState(video: video != nil, videoSeconds: videoSeconds, voice: voice != nil && voice?.disabled != true,
-                  level: voice?.level ?? 0, notice: dockNotice,
+        DockState(video: video != nil, videoSeconds: videoSeconds, voiceAvailable: voiceAvailable,
+                  voice: voiceOn, level: voice?.level ?? 0, notice: dockNotice,
                   busy: pendingCopy != nil || landingJob != nil || keepingForQuit)
     }
 
@@ -107,7 +112,7 @@ extension AnnotateApp {
         var parts: [String] = []
         if shots > 0 { parts.append(shots == 1 ? "1 screenshot" : "\(shots) screenshots") }
         if hasVideo { parts.append("the video") }
-        if hasVoice { parts.append("the voice take") }
+        if hasVoice { parts.append(voice?.takes.count == 1 ? "the voice take" : "the voice takes") }
         if parts.isEmpty { return "Discard the instructions?" }
         let list = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + (parts.last ?? "") : parts[0]
         return "Discard \(list)?"
@@ -127,30 +132,25 @@ extension AnnotateApp {
         if let cleared {
             return Notice(text: cleared.count == 1 ? "Cleared 1 mark" : "Cleared \(cleared.count) marks", actions: [
                 NoticeAction(title: "Undo") { [weak self] in self?.undoClear() },
-            ])
+            ], countdown: cleared.countdown)
         }
         if let copyNotice { return Notice(text: copyNotice, kind: .info) }
-        if let text = voiceNotice ?? voice?.failure {
-            return Notice(text: text, kind: .alert)
-        }
-        if let text = voice?.notice { return Notice(text: text, kind: voice?.disabled == true ? .alert : .info) }
+        if let notice = voiceTrouble { return notice }
         if session?.phase == .paused { return Notice(text: "Paused", kind: .paused) }
-        if session?.tool == .eraser, session?.phase == .recording, (session?.marksOnScreen ?? 0) > 0 {
-            return Notice(text: "", actions: [
-                NoticeAction(title: "Clear marks on this screen", style: .danger) { [weak self] in self?.clearScreen() },
-            ])
-        }
         return nil
     }
 
-    func voiceFailureNotice(_ failure: String) -> Notice {
+    func voiceFailureNotice(_ failure: String, finishing: Bool = true) -> Notice {
         let problem = voice?.problem
         let primary = problem?.opensProviders == true
             ? NoticeAction(title: "Open Providers", style: .primary) { [weak self] in self?.showSettings(.providers) }
-            : NoticeAction(title: "Transcribe again", style: .primary) { [weak self] in self?.transcribeAgain() }
+            : NoticeAction(title: "Transcribe again", style: .primary) { [weak self] in
+                if finishing { self?.transcribeAgain() } else { self?.voice?.retry() }
+            }
         let text = problem.map { "Transcription failed. \($0.message)" } ?? failure
         let kept = voice?.canRetry == true ? "The audio is kept." : nil
-        var actions = [NoticeAction(title: "Copy without voice") { [weak self] in self?.finish(voiceless: true) }]
+        var actions: [NoticeAction] = []
+        if finishing { actions.append(NoticeAction(title: "Copy without voice") { [weak self] in self?.finish(voiceless: true) }) }
         if voice?.canRetry == true || problem?.opensProviders == true { actions.insert(primary, at: 0) }
         return Notice(text: text, detail: kept, kind: .alert, actions: actions)
     }
@@ -165,13 +165,26 @@ extension AnnotateApp {
         guard let session else { return }
         copyNotice = nil
         switch action {
-        case .tool, .undo, .redo, .pause:
+        case .tool, .undo, .redo, .pause, .newScreenshot, .voice, .clear:
             if finishFailed {
                 finishFailed = false
                 finishClock = nil
                 updateSession()
             }
         case .viewer, .finish, .cancel: break
+        }
+        if closePreview(), case .viewer = action { return }
+        switch action {
+        case .undo, .redo, .viewer, .clear:
+            if let saving = session.pendingMark {
+                Task { [weak self, weak session] in
+                    await saving.value
+                    guard let self, let session, self.session === session else { return }
+                    handle(action)
+                }
+                return
+            }
+        default: break
         }
         switch action {
         case let .tool(tool):
@@ -183,8 +196,14 @@ extension AnnotateApp {
             session.redo()
         case .pause:
             togglePause()
+        case .newScreenshot:
+            session.newScreenshot()
+        case .voice:
+            switchVoice()
+        case .clear:
+            clearScreen()
         case .viewer:
-            guard !session.savingMark else { return }
+            guard session.phase != .review else { return }
             do {
                 let images = try session.markedExport().images
                 if images.isEmpty { showReview() } else { showViewer(images, images.count - 1) }
@@ -200,9 +219,9 @@ extension AnnotateApp {
         }
     }
 
-    func togglePause() {
+    func togglePause(keepsScreenshot: Bool = false) {
         guard let session else { return }
-        session.togglePause()
+        session.togglePause(keepsScreenshot: keepsScreenshot)
         if session.phase == .paused {
             pauseVideo()
             stopStretch()
@@ -247,19 +266,22 @@ extension AnnotateApp {
         guard let session else { return }
         let count = session.clearScreen()
         guard count > 0 else { return }
-        cleared?.hide.cancel()
-        let hide = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(6)) } catch { return }
-            self?.cleared = nil
+        forgetCleared()
+        cleared = (count, Countdown { [weak self] in
+            self?.forgetCleared()
             self?.updateSession()
-        }
-        cleared = (count, hide)
+        }, session.marks.revision)
         updateSession()
     }
 
-    func undoClear() {
-        cleared?.hide.cancel()
+    func forgetCleared() {
+        cleared?.countdown.stop()
         cleared = nil
+    }
+
+    func undoClear() {
+        guard cleared != nil else { return }
+        forgetCleared()
         session?.undo()
         updateSession()
     }
@@ -423,7 +445,7 @@ extension AnnotateApp {
                                       self?.finish()
                                   },
                               ])
-        overlay?.panel.orderOut(nil)
+        overlay?.hide()
         updateSession()
     }
 

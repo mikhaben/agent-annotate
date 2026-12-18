@@ -10,8 +10,8 @@ extension Theme {
     static let noticeRadius: CGFloat = 14
 }
 
-final class ToolbarButton: DockButton {
-    var glyph: Glyph? { didSet { needsDisplay = true } }
+class ToolbarButton: DockButton {
+    var glyph: Glyph? { didSet { if glyph != oldValue { needsDisplay = true } } }
     let go: Bool
     let heading: String?
     private var over = false
@@ -49,9 +49,12 @@ final class ToolbarButton: DockButton {
             : selected ? Theme.dockOn : live ? Theme.tileHover : .clear
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
         let ink = go ? Theme.onAccent : selected ? Theme.accent : Theme.ink
-        let x = go ? 11 : (bounds.width - 19) / 2
+        guard go else {
+            drawContent(ink.faded(opacity))
+            return
+        }
+        let x: CGFloat = 11
         glyph?.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink.faded(opacity))
-        guard go else { return }
         if let heading {
             var attributes = titleAttributes
             attributes[.foregroundColor] = ink.faded(opacity)
@@ -63,6 +66,10 @@ final class ToolbarButton: DockButton {
         let attributes: [NSAttributedString.Key: Any] = [.font: Theme.font(11, .bold), .foregroundColor: ink.faded(opacity)]
         let size = "↩".size(withAttributes: attributes)
         "↩".draw(at: CGPoint(x: chip.midX - size.width / 2, y: chip.midY - size.height / 2), withAttributes: attributes)
+    }
+
+    func drawContent(_ ink: NSColor) {
+        glyph?.draw(in: CGRect(x: (bounds.width - 19) / 2, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink)
     }
 }
 
@@ -163,10 +170,12 @@ struct Notice {
     var detail: String?
     var kind = Kind.info
     var actions: [NoticeAction] = []
+    var countdown: Countdown?
     var close: (() -> Void)?
 
     var signature: String {
-        ([text, detail ?? "", "\(kind)", close == nil ? "" : "x"] + actions.map { "\($0.title)|\($0.style)" })
+        ([text, detail ?? "", "\(kind)", close == nil ? "" : "x",
+          countdown.map { "\(ObjectIdentifier($0))" } ?? ""] + actions.map { "\($0.title)|\($0.style)" })
             .joined(separator: "\u{1F}")
     }
 }
@@ -180,8 +189,17 @@ final class NoticePill: NSView {
     private let spinner = SpinnerView(color: Theme.ink)
     private let icon = GlyphView(.alert, side: 16, color: Theme.attentionInk)
     private let buttons = NSStackView()
+    let countdown = CountdownLabel()
+    private let row: NSStackView
+    private lazy var fader = Fader(self)
+    private var hover: HoverWatch?
+    var left: (() -> Void)? {
+        get { fader.left }
+        set { fader.left = newValue }
+    }
 
     init() {
+        row = stack([spinner, icon, label, buttons, countdown], spacing: 9)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         label.font = Theme.font(Theme.textSize - 1, .semibold)
@@ -190,30 +208,40 @@ final class NoticePill: NSView {
         label.setAccessibilityIdentifier("Voice status")
         buttons.spacing = 6
         buttons.isHidden = true
-        let row = stack([spinner, icon, label, buttons], spacing: 9)
         pin(Frost(row, radius: Theme.noticeRadius, insets: NSEdgeInsets(top: 7, left: 16, bottom: 7, right: 8)), inside: self)
         heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        isHidden = true
+        row.setCustomSpacing(8, after: buttons)
+        row.wantsLayer = true
+        hover = HoverWatch(self) { [weak self] in self?.countdown.hold($0) }
+        _ = fader
     }
 
     required init?(coder: NSCoder) { nil }
 
-    var text: String? { isHidden ? nil : shown.map { [$0.text, $0.detail].compactMap { $0 }.joined(separator: " ") } }
-    var actionTitles: [String] { isHidden ? [] : shown?.actions.map(\.title) ?? [] }
+    override func hitTest(_ point: NSPoint) -> NSView? { shown == nil ? nil : super.hitTest(point) }
+
+    var text: String? { shown.map { [$0.text, $0.detail].compactMap { $0 }.joined(separator: " ") } }
+    var actionTitles: [String] { shown?.actions.map(\.title) ?? [] }
 
     func show(_ text: String?, kind: Kind = .info) {
         show(text.map { Notice(text: $0, kind: kind) })
     }
 
     func show(_ notice: Notice?) {
-        if notice?.signature == shown?.signature, isHidden == (notice == nil) {
+        guard notice?.signature != shown?.signature else {
             shown = notice
             return
         }
+        let swaps = shown != nil && notice != nil
         shown = notice
         kind = notice?.kind ?? .info
-        isHidden = notice == nil
-        guard let notice else { return }
+        fader.set(notice != nil)
+        guard let notice else {
+            countdown.release()
+            return
+        }
+        if swaps { Motion.appear(row) }
+        countdown.follow(notice.countdown)
         let main: [NSAttributedString.Key: Any] = [
             .font: Theme.font(Theme.textSize - 1, .semibold),
             .foregroundColor: notice.kind == .alert ? Theme.attentionInk : Theme.ink,

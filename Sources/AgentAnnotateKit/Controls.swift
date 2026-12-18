@@ -389,16 +389,21 @@ func page(_ title: String, trailing: NSView? = nil, _ groups: [NSView]) -> NSSta
 }
 
 final class Toast: Surface {
+    static let brief = Duration.seconds(2)
+
     private let message = text("", weight: .semibold)
     private let icon = GlyphView(.alert, color: Theme.attentionInk)
     private var undo: (() -> Void)?
     private var timer: Task<Void, Never>?
     private let button = TileButton("Undo", height: 30) {}
     private let close = TileButton("Dismiss", glyph: .cross, style: .icon) {}
+    private let digits = CountdownLabel()
+    private var countdown: Countdown?
+    private var hover: HoverWatch?
+    private lazy var fader = Fader(self)
 
     init() {
-        super.init(fill: Theme.dockBackground, radius: Theme.controlRadius + 6, ring: Theme.selectionRing)
-        isHidden = true
+        super.init(fill: Theme.dockBackground.withAlphaComponent(0.96), radius: Theme.controlRadius + 6, ring: Theme.selectionRing)
         message.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         message.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
         message.lineBreakMode = .byWordWrapping
@@ -406,20 +411,36 @@ final class Toast: Surface {
         button.onPress = { [weak self] in self?.runUndo() }
         close.onPress = { [weak self] in self?.dismiss() }
         icon.isHidden = true
-        pin(stack([icon, message, button, close], spacing: 14), inside: self, insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 8))
+        pin(stack([icon, message, button, digits, close], spacing: 14), inside: self,
+            insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 12))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Undo")
+        hover = HoverWatch(self) { [weak self] in self?.digits.hold($0) }
+        _ = fader
     }
 
     required init?(coder: NSCoder) { nil }
 
-    var visibleText: String? { isHidden ? nil : message.stringValue }
+    override func hitTest(_ point: NSPoint) -> NSView? { fader.shown ? super.hitTest(point) : nil }
 
-    var actionTitle: String? { isHidden || button.isHidden ? nil : button.title }
+    var visibleText: String? { fader.shown ? message.stringValue : nil }
+
+    var actionTitle: String? { !fader.shown || button.isHidden ? nil : button.title }
+
+    var countdownText: String? { fader.shown ? digits.shown : nil }
 
     func show(_ text: String, undo: @escaping () -> Void) {
-        show(text, action: "Undo", lasts: .seconds(5), perform: undo)
+        show(text, action: "Undo", countdown: Countdown {}, perform: undo)
+    }
+
+    func show(_ text: String, action: String?, countdown: Countdown?, perform: (() -> Void)?) {
+        show(text, action: action, lasts: nil, perform: perform)
+        guard let countdown else { return }
+        close.isHidden = true
+        self.countdown = countdown
+        digits.ended = { [weak self] in self?.dismiss() }
+        digits.follow(countdown)
     }
 
     func show(_ text: String, action: String?, alert: Bool = false, lasts: Duration?, perform: (() -> Void)?) {
@@ -430,9 +451,11 @@ final class Toast: Surface {
         button.identifier = NSUserInterfaceItemIdentifier(action ?? "")
         button.isHidden = action == nil
         close.isHidden = lasts != nil
+        countdown = nil
+        digits.follow(nil)
         setAccessibilityLabel(action ?? text)
         undo = perform
-        isHidden = false
+        fader.set(true)
         timer?.cancel()
         timer = nil
         guard let lasts else { return }
@@ -448,7 +471,9 @@ final class Toast: Surface {
         timer?.cancel()
         timer = nil
         undo = nil
-        isHidden = true
+        countdown = nil
+        digits.release()
+        fader.set(false)
     }
 
     func runUndo() {

@@ -15,10 +15,13 @@ class DockButton: NSButton {
     var compact = false { didSet { invalidateIntrinsicContentSize() } }
     var selected = false {
         didSet {
+            guard selected != oldValue else { return }
             setAccessibilityValue(selected ? 1 : 0)
             needsDisplay = true
         }
     }
+
+    override var isEnabled: Bool { didSet { if isEnabled != oldValue { needsDisplay = true } } }
 
     private let prominent: Bool
     private let actionBlock: () -> Void

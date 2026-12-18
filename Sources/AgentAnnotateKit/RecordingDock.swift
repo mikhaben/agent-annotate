@@ -2,12 +2,13 @@ import AppKit
 
 enum DockAction {
     case tool(InkTool?)
-    case undo, redo, pause, finish, cancel, viewer
+    case undo, redo, pause, finish, cancel, viewer, newScreenshot, voice, clear
 }
 
 struct DockState {
     var video = false
     var videoSeconds = 0
+    var voiceAvailable = false
     var voice = false
     var level: Float = 0
     var notice: Notice?
@@ -15,16 +16,28 @@ struct DockState {
 }
 
 final class CaptureStackButton: DockButton {
-    var thumbnails: [NSImage] = [] { didSet { needsDisplay = true } }
+    var thumbnails: [NSImage] = [] {
+        didSet {
+            guard thumbnails.count != oldValue.count || zip(thumbnails, oldValue).contains(where: { $0 !== $1 }) else { return }
+            needsDisplay = true
+        }
+    }
     var count = 0 {
         didSet {
+            guard count != oldValue else { return }
             if count > oldValue { ticks += 1 }
             setAccessibilityValue(count)
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
     }
-    var videoTime: String? { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var videoTime: String? {
+        didSet {
+            guard videoTime != oldValue else { return }
+            if videoTime?.count != oldValue?.count { invalidateIntrinsicContentSize() }
+            needsDisplay = true
+        }
+    }
     private(set) var ticks = 0
 
     private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .bold)
@@ -46,16 +59,18 @@ final class CaptureStackButton: DockButton {
         return NSSize(width: 12 + timeWidth + 44 + 8 + digits + 10, height: 37)
     }
 
+    var slot: CGRect { CGRect(x: 10 + timeWidth, y: 6, width: 40, height: 25) }
+
+    var slotOnScreen: CGRect? { window?.convertToScreen(convert(slot, to: nil)) }
+
     override func draw(_ dirtyRect: NSRect) {
-        var x: CGFloat = 10
+        let x: CGFloat = 10
         if let videoTime {
             CGRect(x: x, y: bounds.midY - 4, width: 8, height: 8).fill(Theme.badge, radius: 4)
             let attributes: [NSAttributedString.Key: Any] = [.font: Self.timeFont, .foregroundColor: Theme.ink]
             let size = videoTime.size(withAttributes: attributes)
             videoTime.draw(at: CGPoint(x: x + 14, y: (bounds.height - size.height) / 2), withAttributes: attributes)
-            x += timeWidth
         }
-        let slot = CGRect(x: x, y: 6, width: 40, height: 25)
         if thumbnails.isEmpty {
             Glyph.captures.draw(in: CGRect(x: slot.midX - 9, y: slot.midY - 9, width: 18, height: 18),
                                 color: Theme.inkFaint)
@@ -76,32 +91,29 @@ final class CaptureStackButton: DockButton {
     }
 }
 
-final class LevelMeter: NSView {
-    var level: Float = 0 { didSet { needsDisplay = true } }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 52).isActive = true
-        heightAnchor.constraint(equalToConstant: 37).isActive = true
-        toolTip = "Microphone level"
-        setAccessibilityElement(true)
-        setAccessibilityRole(.levelIndicator)
-        setAccessibilityLabel("Microphone level")
+final class VoiceButton: ToolbarButton {
+    private(set) var bars = VoiceButton.bars(0)
+    var level: Float = 0 {
+        didSet {
+            let next = Self.bars(level)
+            guard next != bars else { return }
+            bars = next
+            if selected { needsDisplay = true }
+        }
     }
 
-    required init?(coder: NSCoder) { nil }
+    override var intrinsicContentSize: NSSize { NSSize(width: 62, height: 37) }
 
     static func bars(_ level: Float) -> [CGFloat] {
         let loud = CGFloat(min(1, max(0, (20 * log10(max(level, 0.000_01)) + 50) / 44)))
-        return [0.45, 0.8, 1, 0.7, 0.5].map { max(0.18, loud * $0) }
+        return [0.45, 0.8, 1, 0.7, 0.5].map { max(0.18, (loud * $0 * 16).rounded() / 16) }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        Glyph.mic.draw(in: CGRect(x: 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: Theme.accent)
-        for (index, height) in Self.bars(level).enumerated() {
-            let bar = CGRect(x: 23 + CGFloat(index) * 5.5, y: bounds.midY - 8 * height, width: 3, height: 16 * height)
-            bar.fill(Theme.accent, radius: 1.5)
+    override func drawContent(_ ink: NSColor) {
+        (selected ? Glyph.mic : .micOff).draw(in: CGRect(x: 9, y: (bounds.height - 18) / 2, width: 18, height: 18), color: ink)
+        for (index, height) in (selected ? bars : Self.bars(0)).enumerated() {
+            let bar = CGRect(x: 31 + CGFloat(index) * 5, y: bounds.midY - 8 * height, width: 3, height: 16 * height)
+            bar.fill(selected ? ink : ink.faded(0.4), radius: 1.5)
         }
     }
 }
@@ -110,7 +122,9 @@ final class LevelMeter: NSView {
 final class RecordingDock {
     let view: NSView
     let captures: CaptureStackButton
-    let meter = LevelMeter()
+    let voice: VoiceButton
+    var resized: (() -> Void)?
+    private let add: ToolbarButton
     private let pointer: ToolbarButton
     private let shapes: [ToolbarButton]
     private let eraser: ToolbarButton
@@ -120,80 +134,113 @@ final class RecordingDock {
     private let cancel: ToolbarButton
     private let finish: ToolbarButton
     private let notice = NoticePill()
+    private let clear: TileButton
+    private let clearRow = NSView()
+    private let clearFader: Fader
 
     init(video: Bool, action: @escaping (DockAction) -> Void) {
         captures = CaptureStackButton { action(.viewer) }
+        add = ToolbarButton("New screenshot", glyph: .plus) { action(.newScreenshot) }
         pointer = ToolbarButton("Use the app", glyph: .pointer) { action(.tool(nil)) }
         let tools = InkTool.shapes + (video ? [.laser] : [])
         shapes = tools.map { tool in ToolbarButton(tool.name, glyph: tool.glyph) { action(.tool(tool)) } }
         eraser = ToolbarButton("Eraser", glyph: .eraser) { action(.tool(.eraser)) }
         undo = ToolbarButton("Undo", glyph: .undo) { action(.undo) }
         redo = ToolbarButton("Redo", glyph: .redo) { action(.redo) }
+        voice = VoiceButton("Voice") { action(.voice) }
         pause = ToolbarButton("Pause", glyph: .pause) { action(.pause) }
         cancel = ToolbarButton("Cancel", glyph: .cross) { action(.cancel) }
         finish = ToolbarButton("Finish", glyph: .check, go: true) { action(.finish) }
-        let buttons = horizontal([captures, toolbarDivider(), pointer, toolbarDivider()] + shapes
-                                 + [toolbarDivider(), eraser, toolbarDivider(), undo, redo, toolbarDivider(), meter, pause,
+        clear = TileButton("Clear marks on this screen", glyph: .trash, style: .danger) { action(.clear) }
+        let buttons = horizontal([captures, add, toolbarDivider(), pointer, toolbarDivider()] + shapes
+                                 + [toolbarDivider(), eraser, toolbarDivider(), undo, redo, toolbarDivider(), voice, pause,
                                     toolbarDivider(), cancel, finish])
         let toolbar = Frost(buttons, radius: Theme.toolbarRadius, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
-        let stack = NSStackView(views: [notice, toolbar])
+        let clearFrost = Frost(clear, radius: 13, insets: NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3))
+        clearFader = Fader(clearRow)
+        clearRow.translatesAutoresizingMaskIntoConstraints = false
+        clearRow.addSubview(clearFrost)
+        let stack = NSStackView(views: [notice, clearRow, toolbar])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.distribution = .fill
         stack.spacing = 10
-        notice.widthAnchor.constraint(lessThanOrEqualToConstant: 760).isActive = true
+        stack.setCustomSpacing(6, after: clearRow)
+        NSLayoutConstraint.activate([
+            notice.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+            clearRow.widthAnchor.constraint(equalTo: toolbar.widthAnchor),
+            clearFrost.topAnchor.constraint(equalTo: clearRow.topAnchor),
+            clearFrost.bottomAnchor.constraint(equalTo: clearRow.bottomAnchor),
+            clearFrost.centerXAnchor.constraint(equalTo: eraser.centerXAnchor),
+        ])
         view = stack
+        notice.left = { [weak self] in self?.resized?() }
+        clearFader.left = { [weak self] in self?.resized?() }
     }
 
     var noticeText: String? { notice.text }
     var noticeKind: NoticePill.Kind { notice.kind }
     var noticeActions: [String] { notice.actionTitles }
-    var shownNotice: Notice? { notice.isHidden ? nil : notice.shown }
+    var shownNotice: Notice? { notice.shown }
+    var noticeCountdown: String? { notice.countdown.shown }
+    var offersClear: Bool { clearFader.shown }
 
     func setShortcuts(_ shortcuts: Shortcuts) {
-        func tip(_ command: Command) -> String {
-            shortcuts.combo(command).map { "\(command.name) · \($0.label)" } ?? command.name
+        func tip(_ command: Command, _ name: String? = nil) -> String {
+            let name = name ?? command.name
+            return shortcuts.combo(command).map { "\(name) · \($0.label)" } ?? name
         }
         pointer.toolTip = shortcuts.combo(.pointer).map { "Use the app · \($0.label), or hold Space" }
             ?? "Use the app · hold Space"
         for button in shapes + [eraser] {
             if let command = Command.allCases.first(where: { $0.tool?.name == button.label }) { button.toolTip = tip(command) }
         }
+        add.toolTip = tip(.newScreenshot)
         undo.toolTip = tip(.undo)
         redo.toolTip = tip(.redo)
+        voiceTips = (tip(.voice, "Turn voice on"), tip(.voice, "Turn voice off"))
+        voice.toolTip = voice.selected ? voiceTips.off : voiceTips.on
         pause.toolTip = tip(.pause)
         cancel.toolTip = tip(.disarm)
-        finish.toolTip = shortcuts.combo(.copy).map { "Finish · \($0.label)" } ?? "Finish"
+        finish.toolTip = tip(.copy, "Finish")
     }
+
+    private var shownRevision: Int?
+    private var voiceTips = (on: "Turn voice on", off: "Turn voice off")
 
     func update(_ session: CaptureSession, state: DockState) {
         notice.show(state.notice)
         let recording = session.phase == .recording
-        let free = recording && !session.savingMark && !state.busy
+        let free = recording && !state.busy
         pointer.selected = session.tool == nil || session.borrowing
         pointer.isEnabled = free
         for button in shapes + [eraser] {
             button.selected = !session.borrowing && session.tool?.name == button.label
             button.isEnabled = free
         }
-        undo.isEnabled = free && session.marks.canUndo
+        clearFader.set(free && session.tool == .eraser && !session.borrowing && session.marksOnScreen > 0)
+        add.isEnabled = !state.busy && session.canEndScreenshot
+        undo.isEnabled = free && (session.marks.canUndo || session.savingMark)
         redo.isEnabled = free && session.marks.canRedo
-        captures.count = session.screenshotCount
-        captures.thumbnails = session.recentThumbnails(2, height: 25)
+        if shownRevision != session.marks.revision {
+            shownRevision = session.marks.revision
+            captures.count = session.screenshotCount
+            captures.thumbnails = session.recentThumbnails(2, height: 25)
+        }
         captures.videoTime = state.video ? Self.clock(state.videoSeconds) : nil
-        captures.isEnabled = !session.savingMark
-        meter.isHidden = !state.voice
-        meter.level = recording ? state.level : 0
+        voice.isHidden = !state.voiceAvailable
+        voice.selected = state.voice
+        voice.toolTip = state.voice ? voiceTips.off : voiceTips.on
+        voice.isEnabled = !state.busy
+        voice.level = recording ? state.level : 0
         finish.isEnabled = !state.busy
-        cancel.isEnabled = true
         pause.glyph = recording ? .pause : .play
         pause.selected = !recording
         pause.setAccessibilityLabel(recording ? "Pause" : "Resume recording")
         pause.isEnabled = !state.busy
-        for button in [pointer, eraser, undo, redo, pause, finish, cancel] + shapes { button.needsDisplay = true }
     }
 
-    func setLevel(_ level: Float) { meter.level = level }
+    func setLevel(_ level: Float) { voice.level = level }
 
     static func clock(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
 }

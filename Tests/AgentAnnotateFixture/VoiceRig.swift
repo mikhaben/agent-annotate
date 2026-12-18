@@ -402,8 +402,8 @@ final class VoiceRig {
         for waiter in waiting { waiter.resume() }
     }
 
-    func app(voice: Bool, presentDock: @escaping (OverlayPanel, Bool) -> Void = { _, _ in }) -> AnnotateApp {
-        defaults.set(voice, forKey: AnnotateApp.voiceDefaultsKey)
+    func app(voice: Bool?, presentDock: @escaping (OverlayPanel, Bool) -> Void = { _, _ in }) -> AnnotateApp {
+        if let voice { defaults.set(voice, forKey: AnnotateApp.voiceDefaultsKey) }
         var services = VoiceServices(
             microphoneAccess: { [unowned self] in
                 accessRequests += 1

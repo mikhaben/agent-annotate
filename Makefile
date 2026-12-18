@@ -66,6 +66,7 @@ swift-check: fixture-binary
 	./$(FIXTURE) --settings
 	./$(FIXTURE) --transformations
 	./$(FIXTURE) --journey
+	./$(FIXTURE) --toolbar
 	./$(FIXTURE) --shortcuts
 	./$(FIXTURE) --history
 

@@ -33,17 +33,25 @@ enum InkTool: Int, CaseIterable {
     }
 }
 
-struct InkMark {
+struct InkMark: Equatable {
     let scene: UInt64
     let tool: InkTool
     let points: [CGPoint]
     let pin: Int
     var doomed = false
+
+    func isSame(as other: InkMark) -> Bool { scene == other.scene && looks(like: other) }
+
+    func looks(like other: InkMark?) -> Bool {
+        tool == other?.tool && pin == other?.pin && points == other?.points
+    }
 }
 
 @MainActor
 final class Marks {
     private let history: OpaquePointer
+    private var read: [InkMark]?
+    private(set) var revision = 0
 
     init() {
         guard let history = annotate_new() else { preconditionFailure("An empty history must allocate") }
@@ -65,6 +73,20 @@ final class Marks {
     }
 
     var active: [InkMark] {
+        if let read { return read }
+        let marks = readActive()
+        read = marks
+        return marks
+    }
+
+    private func changed(_ did: Bool) -> Bool {
+        guard did else { return false }
+        read = nil
+        revision += 1
+        return true
+    }
+
+    private func readActive() -> [InkMark] {
         (0..<count).compactMap { index in
             let mark = annotate_mark(history, index)
             guard let tool = InkTool(rawValue: mark.kind) else { return nil }
@@ -78,7 +100,7 @@ final class Marks {
 
     func add(scene: UInt64, tool: InkTool, points: [CGPoint]) -> Bool {
         let data = points.map { AnnotatePoint(x: $0.x, y: $0.y) }
-        return annotate_add(history, scene, tool.rawValue, data, data.count)
+        return changed(annotate_add(history, scene, tool.rawValue, data, data.count))
     }
 
     func trailHits(scene: UInt64, trail: [CGPoint]) -> Set<Int> {
@@ -92,76 +114,88 @@ final class Marks {
 
     func erase(scene: UInt64, trail: [CGPoint]) -> Bool {
         let data = trail.map { AnnotatePoint(x: $0.x, y: $0.y) }
-        return annotate_erase_trail(history, scene, data, data.count)
+        return changed(annotate_erase_trail(history, scene, data, data.count))
     }
 
     @discardableResult
-    func removeScene(_ scene: UInt64) -> Bool { annotate_remove_scene(history, scene) }
-    func undo() { _ = annotate_undo(history) }
-    func redo() { _ = annotate_redo(history) }
+    func removeScene(_ scene: UInt64) -> Bool { changed(annotate_remove_scene(history, scene)) }
+    func undo() { _ = changed(annotate_undo(history)) }
+    func redo() { _ = changed(annotate_redo(history)) }
     func retains(_ scene: UInt64) -> Bool { annotate_retains_scene(history, scene) }
 }
 
 enum InkDrawing {
     static let ink = CGColor(red: 1, green: 0.26, blue: 0.28, alpha: 1)
-    static let doomedInk = CGColor(gray: 0.62, alpha: 0.75)
+    static let doomedInk = CGColor(gray: 0.62, alpha: 1)
+
+    static let width: CGFloat = 4
 
     static func draw(_ marks: [InkMark], in context: CGContext, weight: CGFloat = 1) {
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        context.setLineWidth(4 * weight)
-
+        context.setLineWidth(width * weight)
         for mark in marks {
-            guard let start = mark.points.first, let end = mark.points.last else { continue }
             let color = mark.doomed ? doomedInk : ink
             context.setStrokeColor(color)
             context.setFillColor(color)
-            switch mark.tool {
-            case .pen:
-                if mark.points.allSatisfy({ $0 == start }) {
-                    context.fillEllipse(in: CGRect(x: start.x - 2 * weight, y: start.y - 2 * weight,
-                                                    width: 4 * weight, height: 4 * weight))
-                } else {
-                    context.beginPath()
-                    context.addLines(between: mark.points)
-                    context.strokePath()
-                }
-            case .arrow:
-                let angle = atan2(end.y - start.y, end.x - start.x)
-                guard start != end else { continue }
-                context.beginPath()
-                context.move(to: start)
-                context.addLine(to: end)
-                for offset in [-Double.pi / 6, Double.pi / 6] {
-                    context.move(to: end)
-                    context.addLine(to: CGPoint(x: end.x - 14 * weight * cos(angle + offset),
-                                                 y: end.y - 14 * weight * sin(angle + offset)))
-                }
-                context.strokePath()
-            case .rectangle:
-                let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-                                  width: abs(end.x - start.x), height: abs(end.y - start.y))
-                context.addPath(CGPath(roundedRect: rect, cornerWidth: 3 * weight, cornerHeight: 3 * weight, transform: nil))
-                context.strokePath()
-            case .pin:
-                pin(mark.pin, at: start, in: context, weight: weight)
-            case .eraser, .laser:
-                break
+            if mark.tool == .pin {
+                if let point = mark.points.first { pin(mark.pin, at: point, in: context, weight: weight) }
+            } else if let shape = shape(mark, weight: weight) {
+                context.addPath(shape.path)
+                if shape.filled { context.fillPath() } else { context.strokePath() }
             }
         }
     }
 
+    static func shape(_ mark: InkMark, weight: CGFloat = 1) -> (path: CGPath, filled: Bool)? {
+        guard let start = mark.points.first, let end = mark.points.last else { return nil }
+        let path = CGMutablePath()
+        switch mark.tool {
+        case .pen:
+            if mark.points.allSatisfy({ $0 == start }) {
+                let radius = width * weight / 2
+                path.addEllipse(in: CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2))
+                return (path, true)
+            }
+            path.addLines(between: mark.points)
+        case .arrow:
+            guard start != end else { return nil }
+            let angle = atan2(end.y - start.y, end.x - start.x)
+            path.move(to: start)
+            path.addLine(to: end)
+            for offset in [-Double.pi / 6, Double.pi / 6] {
+                path.move(to: end)
+                path.addLine(to: CGPoint(x: end.x - 14 * weight * cos(angle + offset),
+                                         y: end.y - 14 * weight * sin(angle + offset)))
+            }
+        case .rectangle:
+            let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                              width: abs(end.x - start.x), height: abs(end.y - start.y))
+            let radius = min(3 * weight, rect.width / 2, rect.height / 2)
+            path.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
+        case .pin, .eraser, .laser:
+            return nil
+        }
+        return (path, false)
+    }
+
+    static func badge(_ number: Int, at center: CGPoint, weight: CGFloat = 1) -> CGRect {
+        let height = 24 * weight
+        let digits = String(number).size(withAttributes: pinAttributes(weight)).width
+        let width = number > 0 ? max(height, digits + 7 * weight) : height
+        return CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+    }
+
+    private static func pinAttributes(_ weight: CGFloat) -> [NSAttributedString.Key: Any] {
+        [.font: NSFont.monospacedDigitSystemFont(ofSize: 13 * weight, weight: .semibold), .foregroundColor: NSColor.white]
+    }
+
     static func pin(_ number: Int, at center: CGPoint, in context: CGContext, weight: CGFloat) {
         let label = String(number) as NSString
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13 * weight, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ]
+        let attributes = pinAttributes(weight)
         let size = label.size(withAttributes: attributes)
-        let height = 24 * weight
-        let width = number > 0 ? max(height, size.width + 7 * weight) : height
-        let badge = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
-        context.addPath(CGPath(roundedRect: badge, cornerWidth: height / 2, cornerHeight: height / 2, transform: nil))
+        let badge = badge(number, at: center, weight: weight)
+        context.addPath(CGPath(roundedRect: badge, cornerWidth: badge.height / 2, cornerHeight: badge.height / 2, transform: nil))
         context.fillPath()
         guard number > 0 else { return }
         NSGraphicsContext.saveGraphicsState()

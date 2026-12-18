@@ -138,12 +138,12 @@ extension AnnotateApp {
         let cleared = try await sampleSession()
         let clearedDock = app.attachFixture(cleared)
         app.handle(.tool(.eraser))
-        try button("Clear marks on this screen", in: clearedDock.view).performClick(nil)
+        try clearMarks(in: clearedDock.view)
         try expect(cleared.marks.count == 0 && clearedDock.noticeText == "Cleared 1 mark"
                    && clearedDock.noticeActions == ["Undo"], "Clear must say what it cleared and offer Undo")
         try button("Undo", in: clearedDock.view).performClick(nil)
         try expect(cleared.marks.count == 1 && cleared.screenshotCount == 1, "Undo must bring the cleared marks back")
-        try button("Clear marks on this screen", in: clearedDock.view).performClick(nil)
+        try clearMarks(in: clearedDock.view)
         let count = pasteboard.changeCount
         try expect(try app.key(enter()) && app.session === cleared && pasteboard.changeCount == count
                    && app.landing == nil && clearedDock.noticeText == "Nothing captured yet",
@@ -559,6 +559,10 @@ extension AnnotateApp {
 
     private static func allSubviews(of view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { allSubviews(of: $0) }
+    }
+
+    private static func clearMarks(in view: NSView) throws {
+        try SettingsCheck.press("Clear marks on this screen", in: view)
     }
 
     private static func button(_ identity: String, in view: NSView) throws -> DockButton {

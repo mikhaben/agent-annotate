@@ -320,13 +320,15 @@ extension AnnotateApp {
         try await VoiceCheck.mark(session)
         let action = { (title: String, style: NoticeAction.Style) in NoticeAction(title: title, style: style) {} }
         let states: [(String, Bool, DockState)] = [
-            ("recording", false, DockState(voice: true, level: 0.08)),
-            ("video", true, DockState(video: true, videoSeconds: 83, voice: true, level: 0.02)),
+            ("recording", false, DockState(voiceAvailable: true, voice: true, level: 0.08)),
+            ("video", true, DockState(video: true, videoSeconds: 83, voiceAvailable: true, voice: true, level: 0.02)),
             ("paused", false, DockState(notice: Notice(text: "Paused", kind: .paused))),
-            ("eraser", false, DockState(notice: Notice(text: "", actions: [action("Clear marks on this screen", .danger)]))),
-            ("cleared", false, DockState(notice: Notice(text: "Cleared 2 marks", actions: [action("Undo", .plain)]))),
-            ("transcribing", false, DockState(voice: true, notice: Notice(text: "Transcribing…", kind: .busy), busy: true)),
-            ("voice-failed", false, DockState(voice: true, notice: Notice(
+            ("eraser", false, DockState(voiceAvailable: true)),
+            ("voice-off", false, DockState(voiceAvailable: true)),
+            ("cleared", false, DockState(notice: Notice(text: "Cleared 2 marks", actions: [action("Undo", .plain)],
+                                                        countdown: Countdown {}))),
+            ("transcribing", false, DockState(voiceAvailable: true, voice: true, notice: Notice(text: "Transcribing…", kind: .busy), busy: true)),
+            ("voice-failed", false, DockState(voiceAvailable: true, voice: true, notice: Notice(
                 text: "Transcription failed. The network connection was lost.", detail: "The audio is kept.", kind: .alert,
                 actions: [action("Transcribe again", .primary), action("Copy without voice", .plain)]))),
             ("discard", false, DockState(notice: Notice(text: "Discard 2 screenshots and the voice take?",
@@ -337,6 +339,7 @@ extension AnnotateApp {
         ]
         for (name, video, state) in states {
             let dock = RecordingDock(video: video) { _ in }
+            session.select(name == "eraser" ? .eraser : .pen, at: session.frame)
             dock.update(session, state: state)
             try place(dock.view, in: frame, to: directory + "/dock-\(name).png")
         }

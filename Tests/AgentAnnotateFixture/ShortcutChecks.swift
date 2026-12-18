@@ -118,7 +118,7 @@ extension AnnotateApp {
                               "Reassign takes the combination and leaves the other row empty")
         try VoiceCheck.expect(app.shortcuts.command(for: try ShortcutCheck.event(0, "a")) == .pen,
                               "The toolbar follows the reassigned key")
-        try VoiceCheck.expect(app.shortcuts.command(for: try ShortcutCheck.event(1, "ф")) == nil
+        try VoiceCheck.expect(app.shortcuts.command(for: try ShortcutCheck.event(2, "ф")) == nil
                               && app.shortcuts.command(for: try ShortcutCheck.event(0, "ф")) == .pen,
                               "A non-Latin layout falls back to the physical key")
         try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen · A"

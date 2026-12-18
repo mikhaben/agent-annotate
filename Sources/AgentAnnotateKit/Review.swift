@@ -95,6 +95,8 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
     private var thumbnails: [NSImage?] = []
     private(set) var imageIndex = 0
     private var removed: CaptureSession.RemovedCapture?
+    private let countdownLabel = CountdownLabel()
+    private var hover: HoverWatch?
     private var confirmed: (() -> Void)?
     private let copyAction: () -> Void
 
@@ -189,7 +191,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         voiceStatus.preferredMaxLayoutWidth = 200
         voiceRow = horizontal([voiceStatus, NSView(), retry], spacing: 8)
         voiceRow.isHidden = true
-        messageRow = horizontal([message, NSView(), undoRemoval], spacing: 8)
+        messageRow = horizontal([message, NSView(), undoRemoval, countdownLabel], spacing: 8)
         messageRow.isHidden = true
         let instructionsLabel = Self.caption("Instructions")
         spokenLabel.font = Theme.font(13, .semibold)
@@ -232,6 +234,8 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         view = DockSurface(content, padding: 16)
         super.init()
         notes.delegate = self
+        hover = HoverWatch(messageRow) { [weak self] in self?.countdownLabel.hold($0) }
+        countdownLabel.ended = { [weak self] in self?.showMessage(nil) }
         removeThumbnail.onPress = { [weak self] in self?.removeCapture() }
         for button in [copy, back, forward, remove, undoRemoval, keep, confirm] as [NSButton] {
             button.target = self
@@ -319,6 +323,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
 
     func showMessage(_ text: String?) {
         removed = nil
+        countdownLabel.follow(nil)
         message.stringValue = text ?? ""
         undoRemoval.isHidden = true
         messageRow.isHidden = text == nil
@@ -330,6 +335,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
     var askingDiscard: Bool { !asking.isHidden }
     var discardQuestion: String? { askingDiscard ? question.stringValue : nil }
     var canUndoRemoval: Bool { removed != nil }
+    var removalCountdown: String? { countdownLabel.shown }
 
     func setVoice(notes: String?, transcribing: Bool, transforming: Bool = false, failure: String?,
                   retry canRetry: Bool) {
@@ -401,6 +407,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         removed = removal
         message.stringValue = "Removed screenshot \(removal.index + 1)"
         undoRemoval.isHidden = false
+        countdownLabel.follow(Countdown {})
         messageRow.isHidden = false
     }
 

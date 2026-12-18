@@ -20,7 +20,8 @@ extension AnnotateApp {
     func installHistory() {
         history?.start()
         showViewer = { [weak self] screenshots, index in
-            self?.openViewer(ViewerContent(live: screenshots), at: index)
+            guard let self else { return }
+            openViewer(ViewerContent(live: screenshots), at: index, from: recording?.captures.slotOnScreen)
         }
         showHistory = { [weak self] in self?.showSettings(.history) }
     }
@@ -31,11 +32,14 @@ extension AnnotateApp {
     }
 
     func showHistoryNotice(_ notice: HistoryNotice) {
-        let lasts: Duration? = notice.alert ? nil : HistoryKeeper.undoWindow
-        if let viewer, viewer.isOpen {
-            viewer.toast.show(notice.text, action: notice.action, alert: notice.alert, lasts: lasts, perform: notice.perform)
-        } else if let settings {
-            settings.toast.show(notice.text, action: notice.action, alert: notice.alert, lasts: lasts, perform: notice.perform)
+        if let toast = viewer?.isOpen == true ? viewer?.toast : settings?.toast {
+            if notice.alert || notice.action == nil {
+                toast.show(notice.text, action: notice.action, alert: notice.alert,
+                           lasts: notice.alert ? nil : Toast.brief, perform: notice.perform)
+            } else {
+                toast.show(notice.text, action: notice.action, countdown: Countdown(HistoryKeeper.undoWindow) {},
+                           perform: notice.perform)
+            }
         } else {
             pendingHistoryNotice = notice
         }
@@ -84,14 +88,21 @@ extension AnnotateApp {
         environment.reveal([url])
     }
 
-    func openViewer(_ content: ViewerContent, at index: Int) {
+    func openViewer(_ content: ViewerContent, at index: Int, from thumbnail: CGRect? = nil) {
         let viewer = viewer ?? SessionViewer(app: self)
         self.viewer = viewer
-        viewer.show(content, at: index)
+        viewer.show(content, at: index, from: thumbnail)
     }
 
-    func openStoredViewer(_ session: StoredSession, at index: Int) {
-        guard session.manifest != nil else { return }
-        openViewer(.stored(session.id), at: index)
+    func openStoredViewer(_ session: StoredSession, at index: Int, from thumbnail: CGRect? = nil) {
+        guard session.manifest?.screenshots.indices.contains(index) == true else { return }
+        openViewer(.stored(session.id), at: index, from: thumbnail)
+    }
+
+    @discardableResult
+    func closePreview() -> Bool {
+        guard let viewer, viewer.isOpen, viewer.isLive else { return false }
+        viewer.close()
+        return true
     }
 }

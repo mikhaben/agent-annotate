@@ -170,7 +170,7 @@ final class SessionDetail {
             self.video = video
             parts.append(column([caption("Video"), video.view], spacing: 9))
         }
-        parts.append(textSection(manifest, keeper: keeper))
+        if manifest.hasVoice || !manifest.copiedText.isEmpty { parts.append(textSection(manifest, keeper: keeper)) }
         pin(column(parts, spacing: 26), inside: view)
     }
 
@@ -197,6 +197,7 @@ final class SessionDetail {
             guard let self else { return }
             if app.copyStored(session) { app.settings?.toast.show("Copied", action: nil, lasts: .seconds(2), perform: nil) }
         }
+        copy.isHidden = !manifest.canCopy
         let folder = TileButton("Show session folder in Finder", glyph: .folder, style: .icon) { [weak self] in
             guard let self else { return }
             app.reveal(session.folder)
@@ -226,9 +227,12 @@ final class SessionDetail {
                 app.reveal(url)
             }
             let tile = ShotTile(number: number, image: keeper?.store.thumbnail(session, index, maxPixels: Int(tileWidth * 2)),
-                                width: tileWidth, copy: copy, reveal: reveal) { [weak self] in
+                                width: tileWidth, copy: copy, reveal: reveal) {}
+            tile.onPress = { [weak self, weak tile] in
                 guard let self else { return }
-                app.openStoredViewer(session, at: index)
+                let thumb = tile?.thumb
+                app.openStoredViewer(session, at: index,
+                                     from: thumb.flatMap { $0.window?.convertToScreen($0.convert($0.bounds, to: nil)) })
             }
             current.append(tile)
             if current.count == 2 {
@@ -259,10 +263,12 @@ final class SessionDetail {
         } else {
             transcribe = nil
         }
-        actions.append(CopyButton.make("Copy text", style: .plain, height: 30) { [weak self] in
-            guard let self else { return false }
-            return app.copyText(manifest.copiedText)
-        })
+        if !manifest.copiedText.isEmpty {
+            actions.append(CopyButton.make("Copy text", style: .plain, height: 30) { [weak self] in
+                guard let self else { return false }
+                return app.copyText(manifest.copiedText)
+            })
+        }
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let top = stack([caption(manifest.hasVoice ? "Voice and text" : "Text"), spacer] + actions, spacing: 8)
@@ -325,7 +331,7 @@ final class SessionDetail {
             list.identifier = NSUserInterfaceItemIdentifier("spoken notes")
             body.append(list)
         }
-        if body.isEmpty { body.append(text("Nothing was typed or said.", size: 13.5, color: Theme.inkFaint)) }
+        if body.isEmpty { body.append(text("No speech was heard.", size: 13.5, color: Theme.inkFaint)) }
         let card = Surface(fill: Theme.card, radius: Theme.cardRadius, ring: Theme.cardRing)
         pin(column(body, spacing: 14), inside: card, insets: NSEdgeInsets(top: 16, left: 16, bottom: 18, right: 16))
         return column([top, card], spacing: 9)

@@ -334,9 +334,9 @@ enum JourneyCheck {
         defer { rig.finish() }
         let (app, _, dock) = try await recording(rig, voice: true)
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
-        try VoiceCheck.expect(!dock.meter.isHidden, "Voice must show the microphone level")
+        try VoiceCheck.expect(!dock.voice.isHidden && dock.voice.selected, "Voice must show the microphone level")
         rig.microphone.speak([Float](repeating: 0.5, count: 16_000))
-        try await VoiceCheck.waitUntil("the level reaches the toolbar") { dock.meter.level > 0.1 }
+        try await VoiceCheck.waitUntil("the level reaches the toolbar") { dock.voice.level > 0.1 }
         app.teardown()
     }
 

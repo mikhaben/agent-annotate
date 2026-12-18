@@ -238,6 +238,7 @@ final class HistoryPage: SettingsPage {
             }
         } else {
             trailing = CopyButton.make("Copy session from \(time)") { [weak app] in app?.copyStored(session) == true }
+            trailing.isHidden = session.manifest?.canCopy != true
         }
         let thumbnail = keeper?.store.thumbnail(session, 0, maxPixels: 240)
         let row = SessionRowView(session, thumbnail: thumbnail, time: time, trailing: trailing) { [weak self] in
@@ -303,9 +304,9 @@ final class HistoryPage: SettingsPage {
     func delete(_ id: String, reopen: Bool) {
         guard let keeper else { return }
         let next = detail?.session.id == id ? neighbour(of: id) : nil
-        keeper.delete(id)
+        let countdown = keeper.delete(id)
         if let next { open(next) }
-        app.settings?.toast.show(deletionText, action: "Undo", lasts: HistoryKeeper.undoWindow) { [weak self] in
+        app.settings?.toast.show(deletionText, action: "Undo", countdown: countdown) { [weak self] in
             guard let self else { return }
             keeper.undoDeletions()
             refresh()

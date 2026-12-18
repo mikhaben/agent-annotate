@@ -51,6 +51,7 @@ struct VoiceServices {
     var makeInput: () throws -> LeasedAudioInput
     var makeTranscriber: (VoiceChoice, String) -> any STTEngine
     var captureClock: () -> UInt64
+    var microphoneUndecided: () -> Bool = { false }
     var maxTakeSeconds = SessionPolicy().maxTakeSeconds
 
     static var live: VoiceServices {
@@ -67,7 +68,8 @@ struct VoiceServices {
                                  capacitySamples: VoiceAudio.inputQueueSamples)
         },
         makeTranscriber: { $0.provider.transcriber(model: $0.model, apiKey: $1) },
-        captureClock: { AppleAudioInput.captureClockNanoseconds })
+        captureClock: { AppleAudioInput.captureClockNanoseconds },
+        microphoneUndecided: { AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined })
     }
 }
 
@@ -91,6 +93,7 @@ final class VoiceRecorder {
         var opened: UInt64 = 0
         var pauses: [Pause] = []
         var firstSample: UInt64?
+        var ending = false
         var stopRequested = false
         var cutoff: UInt64?
         var result: SpokenTake?
@@ -185,7 +188,7 @@ final class VoiceRecorder {
             inputFailure = nil
             changed?()
         }
-        if let live, gateWasOpen != (next == .recording) {
+        if let live, !live.ending, gateWasOpen != (next == .recording) {
             if next == .recording { live.paused = true }
             let clicked = services.captureClock()
             if next != .recording {
@@ -196,9 +199,28 @@ final class VoiceRecorder {
             let applied = engine?.input.setPaused(next != .recording) ?? false
             if !applied, opening, next != .recording, live.cutoff == nil { live.cutoff = clicked }
         }
+        if next == .stopped { live?.ending = true }
         wake()
         guard driver == nil else { return }
         driver = Task { [weak self] in await self?.drive() }
+    }
+
+    func allow() {
+        guard !closed else { return }
+        disabled = false
+        notice = nil
+        inputFailure = nil
+        if eventsEnded, let dead = engine {
+            engine = nil
+            eventsEnded = false
+            started = []
+            terminals = [:]
+            pump = nil
+            Task { await dead.session.shutdown() }
+        }
+        missing = nil
+        wake()
+        changed?()
     }
 
     func retry() {
@@ -292,7 +314,7 @@ final class VoiceRecorder {
                     stopVoice("Voice is off: the engine stopped unexpectedly.")
                     continue
                 }
-                if mode == .stopped, !take.stopRequested, let engine {
+                if take.ending, !take.stopRequested, let engine {
                     take.stopRequested = true
                     await engine.session.send(.stopTurn)
                     continue
@@ -329,7 +351,7 @@ final class VoiceRecorder {
             return
         }
         take.turn = started[seen]
-        if take.cutoff != nil {
+        if take.cutoff != nil || take.ending {
             take.stopRequested = true
             await engine.session.send(.stopTurn)
         } else if mode != .recording {

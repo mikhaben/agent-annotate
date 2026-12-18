@@ -49,7 +49,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     let environment: AppEnvironment
     var wantsVoice: Bool
     var voice: VoiceRecorder?
-    var voiceNotice: String?
+    var voiceNotice: Notice?
+    var closedVoiceFailure: String?
+    var microphoneAsk: Task<Void, Never>?
+    var steppedAside = false
     var pendingVoice = false
     lazy var keys = makeKeys()
     lazy var transformer = makeTransformer()
@@ -62,7 +65,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var openedByLink = false
     var pasteTarget: PasteTarget?
     var askingDiscard = false
-    var cleared: (count: Int, hide: Task<Void, Never>)?
+    var cleared: (count: Int, countdown: Countdown, revision: Int)?
     var sessionEvent: Notice?
     var finishFailed = false
     var landing: Landing?
@@ -165,8 +168,13 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         let size = content.fittingSize
         let rect = CGRect(x: (frame.midX - size.width / 2).rounded(), y: frame.minY + 26,
                           width: size.width, height: size.height)
-        if dock.contentView !== content { dock.contentView = content }
+        let swaps = dock.contentView !== content
+        if swaps {
+            Motion.dissolve(dock)
+            dock.contentView = content
+        }
         if dock.frame != rect { dock.setFrame(rect, display: true) }
+        if swaps { Motion.appear(content) }
         if key { presentDock(dock, true) }
     }
 
@@ -218,8 +226,12 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
             }
         case .pause:
             if !event.isARepeat { handle(.pause) }
+        case .newScreenshot:
+            if !event.isARepeat { handle(.newScreenshot) }
+        case .voice:
+            guard voiceAvailable else { return false }
+            if !event.isARepeat { handle(.voice) }
         case .undo, .redo:
-            guard !session.savingMark else { return false }
             handle(command == .undo ? .undo : .redo)
         case .pointer:
             handle(.tool(nil))
@@ -293,12 +305,16 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         voice = nil
         transformer.cancel()
         voiceNotice = nil
+        closedVoiceFailure = nil
+        microphoneAsk?.cancel()
+        microphoneAsk = nil
+        steppedAside = false
         voiceHeld = false
         copyNotice = nil
         pickerNotice = nil
         askingDiscard = false
-        cleared?.hide.cancel()
-        cleared = nil
+        forgetCleared()
+        closePreview()
         sessionEvent = nil
         finishFailed = false
         finishClock = nil
@@ -326,10 +342,11 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         selection?.orderOut(nil)
         selection = nil
         selectionView = nil
-        overlay?.panel.orderOut(nil)
+        overlay?.hide()
         overlay = nil
         dim?.hide()
         dim = nil
+        Motion.dissolve(dock)
         dock.orderOut(nil)
         dock.contentView = nil
         dock.ignoresMouseEvents = false

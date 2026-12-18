@@ -23,7 +23,7 @@ struct Landing {
 
 extension AnnotateApp {
     var voiceMode: VoiceRecorder.Mode {
-        guard let session, pendingCopy == nil, !keepingForQuit else { return .stopped }
+        guard let session, pendingCopy == nil, !keepingForQuit, wantsVoice else { return .stopped }
         switch session.phase {
         case .recording: return voiceHeld || finishFailed ? .paused : .recording
         case .paused: return .paused
@@ -47,8 +47,8 @@ extension AnnotateApp {
         finishClock = finishClock ?? environment.services.captureClock()
         copyNotice = nil
         askingDiscard = false
-        cleared?.hide.cancel()
-        cleared = nil
+        forgetCleared()
+        closePreview()
         holdVoice()
         if session.afterCurrentGesture({ [weak self, weak session] committed in
             guard let self, let session, self.session === session else { return }
@@ -83,7 +83,7 @@ extension AnnotateApp {
             let marked = try session.markedExport()
             let export = voiceless ? CaptureExport(text: session.text, images: marked.images) : marked
             guard !export.isEmpty || video?.clipsAvailable == true else {
-                copyNotice = voice != nil ? "No speech heard" : "Nothing captured yet"
+                copyNotice = listened ? "No speech heard" : "Nothing captured yet"
                 declineFinish()
                 releaseVoice()
                 return
@@ -134,9 +134,9 @@ extension AnnotateApp {
                 return
             }
         }
-        overlay?.panel.orderOut(nil)
+        overlay?.hide()
         dim?.hide()
-        let silence = voice != nil && !voiceless && session.spokenNotes == nil
+        let silence = listened && !voiceless && session.spokenNotes == nil
         let destination = openedByLink ? FinishDestination.copy : finishDestination
         let target = pasteTarget
         landingJob = Task { [weak self, weak session] in
@@ -148,6 +148,7 @@ extension AnnotateApp {
             }
             if landing.copied, destination == .paste {
                 if let target {
+                    Motion.dissolve(dock)
                     dock.orderOut(nil)
                     switch await environment.pasteBack(target) {
                     case .pasted: landing.pasted = target.name
@@ -319,7 +320,7 @@ extension AnnotateApp {
     func showLanding(focus: Bool = false) {
         guard let notice = landingNotice else { return }
         review = nil
-        let pill = NoticePill()
+        let pill = resultNotice ?? NoticePill()
         pill.show(notice)
         place(pill, key: focus)
         resultTimer?.cancel()
@@ -406,6 +407,7 @@ extension AnnotateApp {
 
     func showReview() {
         guard let session, session.phase == .recording || session.phase == .paused, pendingCopy == nil else { return }
+        closePreview()
         holdVoice()
         if let pendingMark = session.pendingMark {
             Task { [weak self, weak session] in
@@ -421,7 +423,7 @@ extension AnnotateApp {
             try session.review()
             pauseVideo()
             stopStretch()
-            overlay?.panel.orderOut(nil)
+            overlay?.hide()
             dim?.hide()
             guard session.phase == .review else {
                 releaseVoice()
@@ -462,6 +464,7 @@ extension AnnotateApp {
         resultTimer?.cancel()
         voiceHeld = false
         session.resume()
+        startVoice()
         if recording == nil { recording = makeRecordingDock() }
         overlay?.panel.orderFrontRegardless()
         stretchStart = .now
@@ -564,6 +567,7 @@ extension AnnotateApp {
 
     private func askQuit(about session: CaptureSession) -> QuitChoice {
         if let sheet = dock.attachedSheet { dock.endSheet(sheet) }
+        closePreview()
         let wasRecording = session.phase == .recording
         if wasRecording { togglePause() }
         let hidden = [overlay?.panel, dock].compactMap { $0 }.filter(\.isVisible)
@@ -572,13 +576,13 @@ extension AnnotateApp {
         dim?.hide()
         let shots = session.screenshotCount
         var kept = shots == 1 ? "1 screenshot" : "\(shots) screenshots"
-        if voice != nil { kept += " and the voice take" }
+        if voice?.takes.isEmpty == false { kept += " and the voice take" }
         let choice = environment.askQuit("Annotate is recording.", "Quitting now keeps \(kept) in History without copying them.")
         askingQuit = false
         guard self.session === session else { return choice }
         if session.phase != .review { for panel in hidden where panel !== dock { panel.orderFrontRegardless() } }
         if hidden.contains(dock) { presentDock(dock, true) }
-        if choice == .cancel, wasRecording, session.phase == .paused { togglePause() }
+        if choice == .cancel, wasRecording, session.phase == .paused { togglePause(keepsScreenshot: true) }
         updateDim()
         return choice
     }

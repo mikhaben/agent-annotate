@@ -115,16 +115,16 @@ struct KeyCombo: Codable, Hashable {
 }
 
 enum Command: String, CaseIterable, Codable {
-    case open, pointer, pen, arrow, rectangle, pin, laser, eraser, undo, redo, copy, pause, disarm
+    case open, pointer, pen, arrow, rectangle, pin, laser, eraser, newScreenshot, undo, redo, copy, voice, pause, disarm
 
     static let toolbar: [Command] = [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser, .undo, .redo, .copy,
-                                     .pause, .disarm]
+                                     .pause, .disarm, .newScreenshot, .voice]
 
     static let groups: [(title: String, commands: [Command])] = [
         ("Capture", [.open]),
-        ("Tools", [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser]),
+        ("Tools", [.pointer, .pen, .arrow, .rectangle, .pin, .laser, .eraser, .newScreenshot]),
         ("Edit", [.undo, .redo]),
-        ("Session", [.copy, .pause, .disarm]),
+        ("Session", [.copy, .voice, .pause, .disarm]),
     ]
 
     var name: String {
@@ -137,9 +137,11 @@ enum Command: String, CaseIterable, Codable {
         case .pin: "Pin"
         case .laser: "Laser"
         case .eraser: "Eraser"
+        case .newScreenshot: "New screenshot"
         case .undo: "Undo"
         case .redo: "Redo"
         case .copy: "Start, then finish"
+        case .voice: "Voice on or off"
         case .pause: "Pause or resume"
         case .disarm: "Cancel"
         }
@@ -158,6 +160,8 @@ enum Command: String, CaseIterable, Codable {
         case .rectangle: .rectangle
         case .pin: .pin
         case .eraser: .eraser
+        case .newScreenshot: .plus
+        case .voice: .mic
         case .undo: .undo
         case .redo: .redo
         case .copy: .check
@@ -190,6 +194,8 @@ enum Command: String, CaseIterable, Codable {
         case .rectangle: KeyCombo(code: UInt16(kVK_ANSI_B), key: "B")
         case .pin: KeyCombo(code: UInt16(kVK_ANSI_N), key: "N")
         case .eraser: KeyCombo(code: UInt16(kVK_ANSI_E), key: "E")
+        case .newScreenshot: KeyCombo(code: UInt16(kVK_ANSI_S), key: "S")
+        case .voice: KeyCombo(code: UInt16(kVK_ANSI_M), key: "M")
         case .undo: KeyCombo(code: UInt16(kVK_ANSI_Z), key: "Z", command: true)
         case .redo: KeyCombo(code: UInt16(kVK_ANSI_Z), key: "Z", command: true, shift: true)
         case .copy: KeyCombo(code: UInt16(kVK_Return), key: "Return")
@@ -227,7 +233,8 @@ struct Shortcuts {
 
     func combo(_ command: Command) -> KeyCombo? {
         if let override = custom[command] { return override }
-        return command.standard
+        let taken = custom.contains { $0.key != command && $0.value == command.standard }
+        return taken ? nil : command.standard
     }
 
     func isChanged(_ command: Command) -> Bool { custom[command] != nil }

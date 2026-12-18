@@ -13,12 +13,13 @@ final class CaptureSession {
     private enum Pointer {
         case idle
         case drawing(Gesture)
-        case saving(task: Task<Void, Never>, shot: Task<CapturedFrame, any Error>)
+        case saving(Gesture, task: Task<Void, Never>, shot: Task<CapturedFrame, any Error>)
     }
 
     private struct Scene {
         let size: CGSize
         let png: Data
+        let target: CaptureTarget
     }
 
     struct RemovedCapture {
@@ -41,6 +42,7 @@ final class CaptureSession {
     var text = ""
     var spoken: [SpokenTake] = []
     var changed: (() -> Void)?
+    var drew: (() -> Void)?
     var shutter: (() -> Void)?
 
     private var pointer = Pointer.idle
@@ -49,6 +51,7 @@ final class CaptureSession {
     private var decoded: [UInt64: CGImage] = [:]
     private var nextScene: UInt64 = 1
     private var displayedScene: UInt64?
+    private var endsWhenSaved = false
     private var cleanShot: Task<Void, Never>?
     private var shotTimes: [UInt64: UInt64] = [:]
     private let capture: (CGRect) async throws -> CapturedFrame
@@ -74,22 +77,33 @@ final class CaptureSession {
     var screenshotCount: Int { marks.orderedScenes.count }
 
     var marksOnScreen: Int {
-        guard let displayedScene else { return 0 }
+        guard let displayedScene, !endsWhenSaved else { return 0 }
         return marks.active.filter { $0.scene == displayedScene }.count
     }
 
-    var visibleMarks: [InkMark] {
-        var visible: [InkMark] = []
-        for (index, mark) in marks.active.enumerated() where mark.scene == displayedScene {
+    var visibleMarks: [InkMark] { settledMarks + [liveMark].compactMap { $0 } }
+
+    var settledMarks: [InkMark] {
+        guard let displayedScene, !endsWhenSaved else { return [] }
+        return marks.active.enumerated().compactMap { index, mark in
+            guard mark.scene == displayedScene else { return nil }
             var shown = mark
             shown.doomed = doomed.contains(index)
-            visible.append(shown)
+            return shown
         }
-        if case let .drawing(gesture) = pointer, gesture.tool.leavesMark {
-            let pin = (marks.active.map(\.pin).max() ?? 0) + 1
-            visible.append(InkMark(scene: 0, tool: gesture.tool, points: gesture.points, pin: pin))
+    }
+
+    var liveMark: InkMark? {
+        guard !endsWhenSaved, let gesture = liveGesture, gesture.tool.leavesMark else { return nil }
+        let pin = gesture.tool == .pin ? (marks.active.map(\.pin).max() ?? 0) + 1 : 0
+        return InkMark(scene: 0, tool: gesture.tool, points: gesture.points, pin: pin)
+    }
+
+    private var liveGesture: Gesture? {
+        switch pointer {
+        case .idle: nil
+        case let .drawing(gesture), let .saving(gesture, _, _): gesture
         }
-        return visible
     }
 
     var export: CaptureExport { CaptureExport(text: copiedText, images: reviewImages) }
@@ -114,10 +128,12 @@ final class CaptureSession {
     }
 
     func select(_ next: InkTool?, at bounds: CGRect) {
-        guard phase == .recording, !savingMark else { return }
+        guard phase == .recording else { return }
         if case .drawing = pointer { releasePointer() }
         updateFrame(bounds)
+        let returning = tool == nil && next != nil
         tool = next
+        if returning { endScreenshot() }
         changed?()
     }
 
@@ -125,7 +141,20 @@ final class CaptureSession {
         guard borrowing != on else { return }
         if on, case .drawing = pointer { releasePointer() }
         borrowing = on
+        if !on, tool != nil { endScreenshot() }
         changed?()
+    }
+
+    var canEndScreenshot: Bool { phase == .recording && !drawing && (marksOnScreen > 0 || savingMark && !endsWhenSaved) }
+
+    func newScreenshot() {
+        guard canEndScreenshot else { return }
+        endScreenshot()
+        changed?()
+    }
+
+    private func endScreenshot() {
+        if savingMark { endsWhenSaved = true } else { displayedScene = nil }
     }
 
     func updateFrame(_ bounds: CGRect) {
@@ -170,7 +199,7 @@ final class CaptureSession {
         }
         pointer = .drawing(gesture)
         if gesture.tool == .eraser { updateDoomed() }
-        changed?()
+        if let drew { drew() } else { changed?() }
     }
 
     func end(at point: CGPoint) {
@@ -195,10 +224,10 @@ final class CaptureSession {
                         self?.message = error.localizedDescription
                     }
                     guard !Task.isCancelled, let self else { return }
-                    self.pointer = .idle
+                    self.settlePointer()
                     self.finishGesture(committed: committed)
                 }
-                pointer = .saving(task: task, shot: shot)
+                pointer = .saving(gesture, task: task, shot: shot)
                 changed?()
             }
         } else if gesture.tool == .eraser, let displayedScene {
@@ -215,7 +244,7 @@ final class CaptureSession {
             doomed = []
             return
         }
-        doomed = marks.trailHits(scene: displayedScene, trail: gesture.points)
+        doomed.formUnion(marks.trailHits(scene: displayedScene, trail: gesture.points.suffix(2)))
     }
 
     func afterCurrentGesture(_ completion: @escaping (Bool) -> Void) -> Bool {
@@ -236,24 +265,56 @@ final class CaptureSession {
     }
 
     var pendingMark: Task<Void, Never>? {
-        if case let .saving(task, _) = pointer { task } else { nil }
+        if case let .saving(_, task, _) = pointer { task } else { nil }
+    }
+
+    private func settlePointer() {
+        pointer = .idle
+        doomed = []
+        if endsWhenSaved { displayedScene = nil }
+        endsWhenSaved = false
     }
 
     func releasePointer() {
         switch pointer {
         case let .drawing(gesture): gesture.shot?.cancel()
-        case let .saving(task, shot):
+        case let .saving(_, task, shot):
             task.cancel()
             shot.cancel()
         case .idle: break
         }
-        pointer = .idle
-        doomed = []
+        settlePointer()
         finishGesture(committed: false)
     }
 
-    func undo() { marks.undo(); changed?() }
-    func redo() { marks.redo(); changed?() }
+    func undo() {
+        let before = marks.active
+        marks.undo()
+        if let scene = touchedScene(since: before), scene != displayedScene, isRevealable(scene) {
+            if before.contains(where: { $0.scene == scene }) { marks.redo() }
+            displayedScene = scene
+        }
+        changed?()
+    }
+
+    func redo() {
+        let before = marks.active
+        marks.redo()
+        if let scene = touchedScene(since: before), isRevealable(scene) { displayedScene = scene }
+        changed?()
+    }
+
+    private func touchedScene(since before: [InkMark]) -> UInt64? {
+        func counts(_ marks: [InkMark]) -> [UInt64: Int] { marks.reduce(into: [:]) { $0[$1.scene, default: 0] += 1 } }
+        let old = counts(before)
+        let new = counts(marks.active)
+        return Set(old.keys).union(new.keys).first { old[$0] != new[$0] }
+    }
+
+    private func isRevealable(_ scene: UInt64) -> Bool {
+        guard let shot = scenes[scene] else { return false }
+        return shot.size == frame.size && shot.target == target
+    }
 
     func clearScreen() -> Int {
         guard phase == .recording, !savingMark, let displayedScene else { return 0 }
@@ -286,7 +347,7 @@ final class CaptureSession {
         }
     }
 
-    func togglePause() {
+    func togglePause(keepsScreenshot: Bool = false) {
         switch phase {
         case .recording:
             phase = .paused
@@ -294,6 +355,7 @@ final class CaptureSession {
             releasePointer()
         case .paused:
             phase = .recording
+            if tool != nil, !keepsScreenshot { endScreenshot() }
             changed?()
         case .review, .closed:
             break
@@ -402,7 +464,7 @@ final class CaptureSession {
         }
         guard marks.add(scene: scene, tool: gesture.tool, points: gesture.points) else { return false }
         let fresh = scenes[scene] == nil
-        scenes[scene] = Scene(size: result.frame.size, png: png)
+        scenes[scene] = Scene(size: result.frame.size, png: png, target: target)
         decoded[scene] = result.image
         if shotTimes[scene] == nil { shotTimes[scene] = result.captured }
         displayedScene = scene

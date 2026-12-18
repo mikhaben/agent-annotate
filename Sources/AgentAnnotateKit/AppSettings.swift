@@ -14,6 +14,7 @@ extension AnnotateApp {
             settings.closed = { [weak self] in
                 self?.keys.cancelEditing()
                 self?.pendingVoice = false
+                self?.settings?.toast.dismiss()
                 self?.settings = nil
             }
             settings.window.center()
@@ -86,7 +87,7 @@ extension AnnotateApp {
         do {
             let credential = try voiceCredential()
             guard credential.key != nil else {
-                voiceNotice = "Voice is off: no \(credential.choice.provider.name) key is saved."
+                voiceNotice = voiceMissingKey(credential.choice.provider)
                 return
             }
             let voice = VoiceRecorder(credential: { [weak self] in
@@ -101,7 +102,7 @@ extension AnnotateApp {
             voice.refused = { [weak self] provider, status in self?.keys.reject(provider, status: status) }
             self.voice = voice
         } catch {
-            voiceNotice = "Voice is off: \(error.localizedDescription)"
+            voiceNotice = voiceOff(error.localizedDescription)
         }
     }
 

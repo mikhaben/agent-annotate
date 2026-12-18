@@ -30,7 +30,7 @@ final class HistoryKeeper {
 
     private var pins: [String: Int] = [:]
     private var deletions: Set<String> = []
-    private var deletionTimer: Task<Void, Never>?
+    private var deletionCountdown: Countdown?
     private var daily: Task<Void, Never>?
     private var observer: (any NSObjectProtocol)?
     private var appliedDays: Int?
@@ -141,22 +141,30 @@ final class HistoryKeeper {
 
     var pendingDeletions: Set<String> { deletions }
 
-    func delete(_ id: String) {
-        guard deletions.insert(id).inserted else { return }
+    @discardableResult
+    func delete(_ id: String) -> Countdown? {
+        guard deletions.insert(id).inserted else { return deletionCountdown }
         jobs.removeValue(forKey: id)?.cancel()
         transcribing[id] = nil
         store.hide(id)
-        deletionTimer?.cancel()
-        deletionTimer = Task { [weak self] in
-            guard let window = self?.undoWindow else { return }
-            do { try await Task.sleep(for: window) } catch { return }
+        deletionCountdown?.stop()
+        let countdown = Countdown(undoWindow) { [weak self] in self?.deletionsDue() }
+        deletionCountdown = countdown
+        return countdown
+    }
+
+    private func deletionsDue() {
+        let due = deletionCountdown
+        Task { [weak self] in
             await self?.store.savesSettled()
-            guard !Task.isCancelled else { return }
-            self?.commitDeletions()
+            guard let self, deletionCountdown === due else { return }
+            commitDeletions()
         }
     }
 
     func undoDeletions() {
+        deletionCountdown?.stop()
+        deletionCountdown = nil
         for id in deletions { undoDelete(id) }
     }
 
@@ -176,6 +184,8 @@ final class HistoryKeeper {
     }
 
     func commitDeletions() {
+        deletionCountdown?.stop()
+        deletionCountdown = nil
         for id in deletions { commitDeletion(id) }
     }
 }

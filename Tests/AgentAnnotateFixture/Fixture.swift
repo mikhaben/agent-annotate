@@ -101,7 +101,7 @@ private final class Fixtures {
             case .cancel: session.discard()
             case .viewer:
                 do { try session.review() } catch { reviewError = error }
-            case .finish:
+            case .finish, .newScreenshot, .voice, .clear:
                 break
             }
         }
@@ -369,6 +369,10 @@ struct AgentAnnotateFixture {
                 try await AnnotateApp.checkJourney()
                 return
             }
+            if args == ["--toolbar"] {
+                try await AnnotateApp.checkToolbar()
+                return
+            }
             if args == ["--shortcuts"] {
                 try await AnnotateApp.checkShortcuts()
                 return
@@ -402,7 +406,7 @@ struct AgentAnnotateFixture {
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
                 try FileHandle.standardOutput.write(contentsOf: encoder.encode(output))
             } else {
-                throw FixtureFailure.check("Use --check, --last-gesture, --review-regressions, --public-interface, --voice, --settings, --transformations, --journey, --shortcuts, --history, --export-settings <dir>, or --export <dock.png>")
+                throw FixtureFailure.check("Use --check, --last-gesture, --review-regressions, --public-interface, --voice, --settings, --transformations, --journey, --toolbar, --shortcuts, --history, --export-settings <dir>, or --export <dock.png>")
             }
         } catch {
             FileHandle.standardError.write(Data("Fixture failed: \(error.localizedDescription)\n".utf8))
