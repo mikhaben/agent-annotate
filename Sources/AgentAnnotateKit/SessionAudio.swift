@@ -9,8 +9,8 @@ enum SessionAudio {
     static let chunkFrames: AVAudioFrameCount = 16_000 * 30
 
     static func write(_ samples: [Float], sampleRate: Double, to url: URL) throws {
-        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1,
-                                         interleaved: false) else {
+        guard sampleRate > 0, let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1,
+                                                         interleaved: false) else {
             throw SessionAudioIssue(reason: "Voice audio at \(Int(sampleRate)) Hz cannot be encoded.")
         }
         let settings: [String: Any] = [

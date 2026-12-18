@@ -40,4 +40,5 @@ Automated: `make check`; `make fixture` for the offscreen render.
 
 - **Copied** is shown after the pasteboard write succeeds, but it is not proof of the clipboard's content. The fixture reads the pasteboard back.
 - When nothing would be copied (no screenshots, no instructions, no spoken words), Copy leaves the clipboard untouched rather than clearing it.
+- Each finished session is also kept in [History](history.md), where its row and `Copy session` copy the same result again.
 - Copy from recording opens review instead of closing whenever video is unsaved, a voice take failed or a transformation failed. See [video](video.md), [voice notes](voice-notes.md) and [transformations](transformations.md).

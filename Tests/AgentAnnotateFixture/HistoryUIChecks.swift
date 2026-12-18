@@ -262,7 +262,8 @@ extension AnnotateApp {
             viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
             try SettingsCheck.png(content, to: directory + "/viewer-history.png")
             viewer.close()
-            app.showViewer(try [HistoryCheck.png(0.2), HistoryCheck.png(0.7)], 0)
+            app.showViewer(try [HistoryCheck.png(0.2, width: 1280, height: 800), HistoryCheck.png(0.7, width: 1280, height: 800)], 0)
+            viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
             try SettingsCheck.png(content, to: directory + "/viewer-live.png")
             viewer.close()
         }
@@ -272,8 +273,8 @@ extension AnnotateApp {
         try keeper.store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -40 * 24 * 3600), target: "Expired"))
         try FileManager.default.createDirectory(at: keeper.store.root.appendingPathComponent("broken", isDirectory: true),
                                                 withIntermediateDirectories: true)
-        keeper.purge()
         app.settings?.show(.general)
+        keeper.purge()
         try SettingsCheck.render(app, .history, to: directory, name: "history-purge")
         app.settings?.window.close()
     }

@@ -1,6 +1,6 @@
 # Settings
 
-`Settings… ⌘,` in the menu bar item opens one dark window with six sections in a sidebar. It reopens on the last section used. This page covers the window, General, Providers and Links; [Voice notes](voice-notes.md), [Transformations](transformations.md) and [Shortcuts](shortcuts.md) cover their own sections.
+`Settings… ⌘,` in the menu bar item opens one dark window with seven sections in a sidebar, History first. It reopens on the last section used. This page covers the window, General, Providers and Links; [History](history.md), [Voice notes](voice-notes.md), [Transformations](transformations.md) and [Shortcuts](shortcuts.md) cover their own sections.
 
 ## Sub-features
 
@@ -13,7 +13,7 @@
 
 - Menu bar item `Settings…` or ⌘, while the menu is open.
 - Turning Voice on without a voice key opens Providers; Voice's `Open Providers` does the same.
-- Sidebar items by accessibility label: `General`, `Voice`, `Providers`, `Transformations`, `Shortcuts`, `Links`.
+- Sidebar items by accessibility label: `History`, `General`, `Voice`, `Providers`, `Transformations`, `Shortcuts`, `Links`.
 - Provider rows: `Add key`, the key field, `Save`, `Remove <Provider>`.
 
 ## Where it lives

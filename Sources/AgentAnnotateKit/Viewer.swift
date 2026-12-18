@@ -26,6 +26,7 @@ final class SessionViewer {
     let picture = NSImageView()
     let words = NSTextField(wrappingLabelWithString: "")
     private let barHolder = NSView()
+    private lazy var barHeight = barHolder.heightAnchor.constraint(equalToConstant: 0)
     private(set) var bar: PlayerBar?
     private(set) var player: SessionPlayer?
     private(set) var timeline: AudioTimeline?
@@ -50,12 +51,16 @@ final class SessionViewer {
 
     private func makeContent() -> NSView {
         let root = Surface(fill: Theme.srgb(0x0A0A0B, 0.94), radius: 0)
+        root.translatesAutoresizingMaskIntoConstraints = true
         counter.font = Theme.mono(13.5)
         counter.alignment = .center
-        picture.imageScaling = .scaleProportionallyUpOrDown
+        picture.imageScaling = .scaleProportionallyDown
         picture.translatesAutoresizingMaskIntoConstraints = false
         picture.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         picture.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        picture.setContentHuggingPriority(.defaultLow, for: .vertical)
+        words.setContentHuggingPriority(.required, for: .vertical)
+        words.setContentCompressionResistancePriority(.required, for: .vertical)
         picture.setAccessibilityLabel("Screenshot")
         words.font = Theme.font(20, .medium)
         words.textColor = Theme.ink
@@ -65,6 +70,7 @@ final class SessionViewer {
         barHolder.translatesAutoresizingMaskIntoConstraints = false
         toast.translatesAutoresizingMaskIntoConstraints = false
         let actions = stack([transcribe, copy, finder, closeButton], spacing: 8)
+        actions.setHuggingPriority(.required, for: .vertical)
         for view in [counter, actions, back, forward, picture, words, barHolder, toast] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
@@ -89,6 +95,7 @@ final class SessionViewer {
             barHolder.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             barHolder.widthAnchor.constraint(equalToConstant: 640),
             barHolder.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
+            barHeight,
             toast.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             toast.bottomAnchor.constraint(equalTo: barHolder.topAnchor, constant: -12),
         ])
@@ -133,6 +140,7 @@ final class SessionViewer {
         bar = nil
         player = nil
         timeline = nil
+        barHeight.constant = 0
         guard let session = stored, let manifest = session.manifest, let keeper = app.history, manifest.hasVoice else { return }
         let bar: PlayerBar
         switch keeper.audio(session) {
@@ -148,6 +156,7 @@ final class SessionViewer {
             bar = PlayerBar(player: player)
         }
         self.bar = bar
+        barHeight.constant = 48
         pin(bar, inside: barHolder)
     }
 

@@ -110,7 +110,7 @@ enum HistoryCheck {
     static func app(_ rig: VoiceRig, root: URL) -> AnnotateApp {
         rig.store = store(root)
         let app = rig.app(voice: false)
-        app.history?.start()
+        app.installHistory()
         return app
     }
 
@@ -257,6 +257,19 @@ extension AnnotateApp {
                                     "A permission failure must name the folder: \(failure.localizedDescription)")
         }
         try HistoryCheck.expect(FileManager.default.fileExists(atPath: video.path), "A failed save must leave the video where it was")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.root.path)
+        let unencodable = FinishedSession.VoiceTake(samples: [0.1, 0.2], sampleRate: 0, transcript: nil, screenshot: nil)
+        session = FinishedSession(startedAt: session.startedAt, finishedAt: session.finishedAt, target: session.target,
+                                  copiedText: "x", instructions: "x", spokenNotes: "", screenshots: session.screenshots, video: video,
+                                  voice: [unencodable], voiceProvider: nil, voiceModel: nil)
+        do {
+            try store.save(session)
+            throw VoiceFailure(message: "A save whose voice can't be encoded must fail")
+        } catch is HistorySaveFailure {}
+        try HistoryCheck.expect(FileManager.default.fileExists(atPath: video.path),
+                                "A save that fails after moving the video must move it back")
+        try HistoryCheck.expect(((try? FileManager.default.contentsOfDirectory(atPath: store.root.path)) ?? []).isEmpty,
+                                "A save that fails after moving the video must leave no half session")
         let full = HistorySaveFailure.describe(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError), root: root,
                                                free: 180_000_000)
         try HistoryCheck.expect(full.localizedDescription == "Not saved to History: the disk is full, 180 MB free.",

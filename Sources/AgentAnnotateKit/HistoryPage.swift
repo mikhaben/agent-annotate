@@ -132,6 +132,7 @@ final class HistoryPage: SettingsPage {
         content.identifier = NSUserInterfaceItemIdentifier("page History")
         view = content
         content.handler = { [weak self] event in self?.key(event) == true }
+        app.history?.purge()
     }
 
     var keeper: HistoryKeeper? { app.history }

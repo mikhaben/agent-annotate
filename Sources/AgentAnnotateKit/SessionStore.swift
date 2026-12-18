@@ -70,6 +70,14 @@ final class SessionStore: SessionArchive {
         try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         var movedVideo: (from: URL, to: URL)?
         do {
+            var videoName: String?
+            if let video = session.video {
+                let ext = video.pathExtension.isEmpty ? "mov" : video.pathExtension
+                let destination = staging.appendingPathComponent("video." + ext)
+                try files.moveItem(at: video, to: destination)
+                movedVideo = (video, destination)
+                videoName = destination.lastPathComponent
+            }
             var names: [String] = []
             for (index, png) in session.screenshots.enumerated() {
                 let name = "\(index + 1).png"
@@ -88,14 +96,6 @@ final class SessionStore: SessionArchive {
                                                   transcript: take.transcript, screenshot: take.screenshot,
                                                   firstSample: take.timing.firstSample,
                                                   observedOffset: take.timing.observedOffset))
-            }
-            var videoName: String?
-            if let video = session.video {
-                let ext = video.pathExtension.isEmpty ? "mov" : video.pathExtension
-                let destination = staging.appendingPathComponent("video." + ext)
-                try files.moveItem(at: video, to: destination)
-                movedVideo = (video, destination)
-                videoName = destination.lastPathComponent
             }
             let existing = sessions(includingHidden: true).first { $0.manifest?.startedAt == session.startedAt }
             let manifest = SessionManifest(startedAt: session.startedAt, finishedAt: session.finishedAt,

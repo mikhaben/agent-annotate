@@ -20,7 +20,7 @@ A user turns Voice on in the picker and talks while marking. Each recording stre
 ## Where it lives
 
 - [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L46): the one serial driver that starts, gates, stops and collects takes and runs transcription.
-- [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so audio is never written to disk.
+- [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
 - [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L67) and [VoicePage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L175): the chosen provider, model and key, and the Voice section.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/App.swift#L360): closes the audio gate the moment Return, Copy or Review is accepted.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L51) and [plan](../../src/notes.rs#L33): the text format and the Rust rule that assigns timed words to screenshots.
