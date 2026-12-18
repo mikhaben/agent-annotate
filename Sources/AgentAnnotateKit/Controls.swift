@@ -394,6 +394,7 @@ final class Toast: Surface {
     private var undo: (() -> Void)?
     private var timer: Task<Void, Never>?
     private let button = TileButton("Undo", height: 30) {}
+    private let close = TileButton("Dismiss", glyph: .cross, style: .icon) {}
 
     init() {
         super.init(fill: Theme.dockBackground, radius: Theme.controlRadius + 6, ring: Theme.selectionRing)
@@ -403,8 +404,9 @@ final class Toast: Surface {
         message.lineBreakMode = .byWordWrapping
         message.maximumNumberOfLines = 3
         button.onPress = { [weak self] in self?.runUndo() }
+        close.onPress = { [weak self] in self?.dismiss() }
         icon.isHidden = true
-        pin(stack([icon, message, button], spacing: 14), inside: self, insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 8))
+        pin(stack([icon, message, button, close], spacing: 14), inside: self, insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 8))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Undo")
@@ -427,6 +429,7 @@ final class Toast: Surface {
         button.title = action ?? ""
         button.identifier = NSUserInterfaceItemIdentifier(action ?? "")
         button.isHidden = action == nil
+        close.isHidden = lasts != nil
         setAccessibilityLabel(action ?? text)
         undo = perform
         isHidden = false
@@ -438,6 +441,8 @@ final class Toast: Surface {
             self?.dismiss()
         }
     }
+
+    func reword(_ text: String) { message.stringValue = text }
 
     func dismiss() {
         timer?.cancel()

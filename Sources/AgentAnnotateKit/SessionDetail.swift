@@ -265,7 +265,8 @@ final class SessionDetail {
         })
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let top = stack([caption(manifest.hasVoice ? "Voice and text" : "Text"), spacer] + actions, spacing: 8)
+        let transcriber = manifest.untranscribed ? nil : manifest.provider.map { " · " + $0.name }
+        let top = stack([caption(manifest.hasVoice ? "Voice and text" + (transcriber ?? "") : "Text"), spacer] + actions, spacing: 8)
         var body: [NSView] = []
         if manifest.hasVoice {
             switch audio {

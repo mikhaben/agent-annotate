@@ -59,6 +59,15 @@ struct SessionManifest: Codable, Equatable {
 
     var provider: Provider? { voiceProvider.flatMap(Provider.init(rawValue:)) }
 
+    func replacing(_ expected: SessionManifest, with next: SessionManifest) -> SessionManifest? {
+        var expected = expected
+        expected.videoSeconds = videoSeconds
+        guard self == expected else { return nil }
+        var next = next
+        next.videoSeconds = videoSeconds
+        return next
+    }
+
     static func clock(_ seconds: Double) -> String {
         let whole = max(0, Int(seconds.rounded(.down)))
         return "\(whole / 60):" + String(format: "%02d", whole % 60)
@@ -123,10 +132,14 @@ struct SpokenLine: Equatable {
     static func subtitles(_ notes: String, shots: Int) -> [String] {
         var result = [String](repeating: "", count: max(shots, 0))
         guard !result.isEmpty else { return result }
-        for line in parse(notes) {
+        let lines = parse(notes)
+        for line in lines {
             let index = min(max(line.shot ?? 0, 0), result.count - 1)
             result[index] = result[index].isEmpty ? line.text : result[index] + " " + line.text
         }
-        return result
+        guard lines.contains(where: { $0.shot == nil }) else { return result }
+        let whole = lines.map { line in line.shot.map { "[\($0 + 1)] " + line.text } ?? line.text }.joined(separator: "\n")
+        if lines.allSatisfy({ $0.shot == nil }) { return result.map { _ in whole } }
+        return result.map { $0.isEmpty ? whole : $0 }
     }
 }

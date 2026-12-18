@@ -24,10 +24,13 @@ final class HistoryKeeper {
     var notify: ((HistoryNotice) -> Void)?
     var openProviders: (() -> Void)?
     var changed: (() -> Void)?
+    var deletionsKept: (() -> Void)?
+    var undoWindow = HistoryKeeper.undoWindow
     var pendingNotice: HistoryNotice?
 
     private var pins: [String: Int] = [:]
-    private var deletions: [String: Task<Void, Never>] = [:]
+    private var deletions: Set<String> = []
+    private var deletionTimer: Task<Void, Never>?
     private var daily: Task<Void, Never>?
     private var observer: (any NSObjectProtocol)?
     private var appliedDays: Int?
@@ -44,6 +47,11 @@ final class HistoryKeeper {
         self.credential = credential
         self.makeTranscriber = makeTranscriber
         store.changed = { [weak self] in self?.changed?() }
+        store.savedAgain = { [weak self] id in
+            guard let self, deletions.contains(id) else { return }
+            undoDelete(id)
+            deletionsKept?()
+        }
     }
 
     var retentionDays: Int {
@@ -53,7 +61,9 @@ final class HistoryKeeper {
 
     func start() {
         guard observer == nil else { return }
-        store.sweepStaging()
+        if let failure = store.recover() {
+            notify?(HistoryNotice(text: "Couldn’t bring back an interrupted session: \(failure.reason)", alert: true))
+        }
         appliedDays = retentionDays
         purge()
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults,
@@ -89,7 +99,7 @@ final class HistoryKeeper {
     func purge() {
         let days = retentionDays
         let cutoff = now().addingTimeInterval(-Double(days) * 24 * 60 * 60)
-        let expired = store.expired(before: cutoff, keeping: Set(pins.keys).union(deletions.keys))
+        let expired = store.expired(before: cutoff, keeping: Set(pins.keys).union(deletions))
         guard !expired.isEmpty else { return }
         var removed = 0
         var failures: [String] = []
@@ -129,28 +139,34 @@ final class HistoryKeeper {
 
     var pinned: Set<String> { Set(pins.keys) }
 
-    var pendingDeletions: Set<String> { Set(deletions.keys) }
+    var pendingDeletions: Set<String> { deletions }
 
     func delete(_ id: String) {
-        guard deletions[id] == nil else { return }
+        guard deletions.insert(id).inserted else { return }
         jobs.removeValue(forKey: id)?.cancel()
         transcribing[id] = nil
         store.hide(id)
-        deletions[id] = Task { [weak self] in
-            do { try await Task.sleep(for: Self.undoWindow) } catch { return }
-            self?.commitDeletion(id)
+        deletionTimer?.cancel()
+        deletionTimer = Task { [weak self] in
+            guard let window = self?.undoWindow else { return }
+            do { try await Task.sleep(for: window) } catch { return }
+            await self?.store.savesSettled()
+            guard !Task.isCancelled else { return }
+            self?.commitDeletions()
         }
     }
 
+    func undoDeletions() {
+        for id in deletions { undoDelete(id) }
+    }
+
     func undoDelete(_ id: String) {
-        guard let task = deletions.removeValue(forKey: id) else { return }
-        task.cancel()
+        guard deletions.remove(id) != nil else { return }
         store.restore(id)
     }
 
     func commitDeletion(_ id: String) {
-        guard let task = deletions.removeValue(forKey: id) else { return }
-        task.cancel()
+        guard deletions.remove(id) != nil else { return }
         do {
             try store.remove(id)
         } catch {
@@ -160,7 +176,7 @@ final class HistoryKeeper {
     }
 
     func commitDeletions() {
-        for id in Array(deletions.keys) { commitDeletion(id) }
+        for id in deletions { commitDeletion(id) }
     }
 }
 
@@ -225,41 +241,60 @@ extension HistoryKeeper {
                 outcome = .failure(error)
             }
             guard !Task.isCancelled, let self else { return }
-            self.jobs[id] = nil
-            self.transcribing[id] = nil
-            self.finish(id, previous: manifest, outcome: outcome, choice: choice, key: key)
+            await self.finish(id, previous: manifest, outcome: outcome, choice: choice, key: key)
         }
     }
 
     private func finish(_ id: String, previous: SessionManifest, outcome: Result<SessionManifest, any Error>,
-                        choice: VoiceChoice, key: String) {
+                        choice: VoiceChoice, key: String) async {
+        let notice: HistoryNotice
         switch outcome {
         case let .success(next):
-            do {
-                try store.update(id, next)
-                notify?(HistoryNotice(text: "Transcript replaced", action: "Undo", perform: { [weak self] in
-                    guard let self else { return }
-                    do { try store.update(id, previous) } catch {
-                        notify?(HistoryNotice(text: error.localizedDescription, alert: true))
-                    }
-                }))
-            } catch {
-                notify?(HistoryNotice(text: error.localizedDescription, alert: true))
-            }
+            notice = await replace(id, previous, with: next)
         case let .failure(error):
             let reason = error.localizedDescription.replacingOccurrences(of: key, with: "[key]")
             let text = "Transcribe again failed with \(choice.provider.name): \(reason)"
             if let failure = error as? EngineFailure, let status = failure.httpStatus, [401, 403].contains(status) {
-                notify?(HistoryNotice(text: text, action: "Open Providers", alert: true,
-                                      perform: { [weak self] in self?.openProviders?() }))
+                notice = HistoryNotice(text: text, action: "Open Providers", alert: true,
+                                       perform: { [weak self] in self?.openProviders?() })
             } else if error is SilentTranscript || error is SessionAudioIssue {
-                notify?(HistoryNotice(text: error is SilentTranscript ? reason : text, alert: true))
+                notice = HistoryNotice(text: error is SilentTranscript ? reason : text, alert: true)
             } else {
-                notify?(HistoryNotice(text: text, action: "Retry", alert: true,
-                                      perform: { [weak self] in self?.transcribeAgain(id) }))
+                notice = HistoryNotice(text: text, action: "Retry", alert: true,
+                                       perform: { [weak self] in self?.transcribeAgain(id) })
             }
         }
+        guard !Task.isCancelled else { return }
+        jobs[id] = nil
+        transcribing[id] = nil
+        notify?(notice)
         changed?()
+    }
+
+    private func replace(_ id: String, _ previous: SessionManifest, with next: SessionManifest) async -> HistoryNotice {
+        do {
+            guard try await store.update(id, { $0.replacing(previous, with: next) }) else {
+                return HistoryNotice(text: "This session was saved again while it was transcribing, so the new transcript was not used.",
+                                     action: "Retry", alert: true, perform: { [weak self] in self?.transcribeAgain(id) })
+            }
+            return HistoryNotice(text: "Transcript replaced", action: "Undo", perform: { [weak self] in
+                self?.restoreTranscript(id, previous, over: next)
+            })
+        } catch {
+            return HistoryNotice(text: error.localizedDescription, alert: true)
+        }
+    }
+
+    private func restoreTranscript(_ id: String, _ previous: SessionManifest, over next: SessionManifest) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard try await store.update(id, { $0.replacing(next, with: previous) }) == false else { return }
+                notify?(HistoryNotice(text: "This session was saved again, so its new transcript was kept.", alert: true))
+            } catch {
+                notify?(HistoryNotice(text: error.localizedDescription, alert: true))
+            }
+        }
     }
 
     struct SilentTranscript: LocalizedError {

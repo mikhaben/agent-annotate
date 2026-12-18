@@ -25,6 +25,16 @@ enum HistoryUI {
         return (items.first?.string(forType: VoiceCheck.textType), items.compactMap { $0.data(forType: .png) })
     }
 
+    static let longTranscript = (1...14).map {
+        "Step \($0): the row jumps when I tick it, so keep its height fixed and move the label to the left edge."
+    }.joined(separator: " ")
+
+    static func unplaced(started: Date) throws -> FinishedSession {
+        try HistoryCheck.session(started: started, target: "Unplaced",
+                                 voice: [HistoryCheck.take(seconds: 4, transcript: longTranscript, screenshot: 0, first: nil)],
+                                 notes: "Spoken notes:\n" + longTranscript)
+    }
+
     static func seed(_ store: SessionStore) async throws {
         let day: TimeInterval = 24 * 60 * 60
         let calendar = Calendar.current
@@ -127,8 +137,9 @@ extension AnnotateApp {
         let voiced = page.sessions[0]
         page.open(voiced.id)
         var view = try HistoryUI.view(app)
-        try HistoryCheck.expect(SettingsCheck.shows("Voice and text", in: view) && SettingsCheck.shows("Fix both in the Today view.", in: view)
-                                && SettingsCheck.shows("old words", in: view), "The detail must show the typed text and the transcript")
+        try HistoryCheck.expect(SettingsCheck.shows("Voice and text · OpenAI", in: view) && SettingsCheck.shows("Fix both in the Today view.", in: view)
+                                && SettingsCheck.shows("old words", in: view),
+                                "The detail must show the typed text, the transcript and the name of the provider that transcribed it")
         try SettingsCheck.press("Copy session", in: view)
         let all = HistoryUI.copied(rig)
         try HistoryCheck.expect(all.text == voiced.manifest?.copiedText && all.images.count == 2, "Copy session must copy text and screenshots")
@@ -164,8 +175,8 @@ extension AnnotateApp {
                                                     in: view), "The player must say the audio is unavailable")
         try SettingsCheck.press("Delete session", in: view)
         view = try HistoryUI.view(app)
-        try HistoryCheck.expect(page.detail == nil && !page.sessions.contains { $0.id == voiced.id },
-                                "Deleting the open session must return to the list without it")
+        try HistoryCheck.expect(page.detail?.session.id == page.sessions.first?.id && !page.sessions.contains { $0.id == voiced.id },
+                                "Deleting the open session must move to the next one")
         try HistoryCheck.expect(app.settings?.toast.visibleText == "Session deleted" && app.settings?.toast.actionTitle == "Undo",
                                 "Delete must offer Undo")
         try HistoryCheck.expect(FileManager.default.fileExists(atPath: voiced.folder.path), "The folder must stay until the Undo time passes")
@@ -191,7 +202,43 @@ extension AnnotateApp {
         try SettingsCheck.press("Delete session from \(brokenTime)", in: view)
         keeper.commitDeletion("broken")
         try HistoryCheck.expect(FileManager.default.fileExists(atPath: broken.path) == false, "An unreadable session must be deletable")
+        try await checkDeletions(app, keeper: keeper, page: page)
         app.settings?.window.close()
+    }
+
+    private static func checkDeletions(_ app: AnnotateApp, keeper: HistoryKeeper, page: HistoryPage) async throws {
+        guard let toast = app.settings?.toast else { throw VoiceFailure(message: "Settings has no toast") }
+        let before = page.sessions.map(\.id)
+        try HistoryCheck.expect(before.count == 3, "The delete check needs three sessions: \(before)")
+        page.open(before[2])
+        page.delete(before[2], reopen: true)
+        try HistoryCheck.expect(page.detail?.session.id == before[1], "Deleting the oldest open session must move to the one before it")
+        page.delete(before[1], reopen: true)
+        try HistoryCheck.expect(toast.visibleText == "2 sessions deleted" && toast.actionTitle == "Undo", "The toast must count both deletions")
+        toast.runUndo()
+        try HistoryCheck.expect(page.sessions.map(\.id) == before && page.detail?.session.id == before[1],
+                                "Undo after two deletions must bring both back")
+        keeper.undoWindow = .milliseconds(600)
+        page.delete(before[2], reopen: false)
+        try await Task.sleep(for: .milliseconds(400))
+        page.delete(before[1], reopen: false)
+        try await Task.sleep(for: .milliseconds(400))
+        try HistoryCheck.expect(keeper.pendingDeletions.count == 2, "A second deletion must keep the first one's Undo for as long as its own")
+        toast.runUndo()
+        try HistoryCheck.expect(page.sessions.map(\.id) == before, "Undo must still reach the first deletion")
+        page.backToList()
+        page.open(before[0])
+        for id in before { page.delete(page.detail?.session.id ?? id, reopen: true) }
+        try HistoryCheck.expect(page.detail == nil && page.sessions.isEmpty, "Deleting the last open session must return to the list")
+        toast.runUndo()
+        let view = try HistoryUI.view(app)
+        app.showHistoryNotice(HistoryNotice(text: "Couldn’t write to the clipboard.", alert: true))
+        try HistoryCheck.expect(toast.visibleText != nil && toast.actionTitle == nil, "The alert must show without an action")
+        try SettingsCheck.press("Dismiss", in: view)
+        try HistoryCheck.expect(toast.visibleText == nil, "An alert must close with Dismiss")
+        app.showHistoryNotice(HistoryNotice(text: "Failed", action: "Retry", alert: true))
+        try SettingsCheck.press("Dismiss", in: view)
+        try HistoryCheck.expect(toast.visibleText == nil, "An alert with an action must close with Dismiss too")
     }
 
     static func checkViewer() async throws {
@@ -231,8 +278,24 @@ extension AnnotateApp {
         rig.keys.key = nil
         viewer.transcribe.press()
         try HistoryCheck.expect(viewer.toast.visibleText == "Transcribe again needs your OpenAI key.", "Viewer notices must show in the viewer")
+        try SettingsCheck.press("Dismiss", in: viewer.toast)
+        try HistoryCheck.expect(viewer.toast.visibleText == nil, "A viewer alert must close with Dismiss")
         viewer.close()
         try HistoryCheck.expect(keeper.pinned.isEmpty, "Closing the viewer must release the session")
+        let long = HistoryUI.longTranscript
+        try await keeper.store.save(try HistoryUI.unplaced(started: Date(timeIntervalSinceNow: -50)))
+        guard let unplaced = keeper.store.sessions().first(where: { $0.title == "Unplaced" }) else { throw VoiceFailure(message: "No session") }
+        app.openStoredViewer(unplaced, at: 1)
+        try HistoryCheck.expect(viewer.words.stringValue == long, "Unplaced words must show whole, not as silence: \(viewer.words.stringValue)")
+        guard let content = viewer.panel.contentView else { throw VoiceFailure(message: "The viewer has no content") }
+        viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+        content.layoutSubtreeIfNeeded()
+        let needed = viewer.words.sizeThatFits(NSSize(width: viewer.words.bounds.width, height: .greatestFiniteMagnitude)).height
+        try HistoryCheck.expect(viewer.words.bounds.height >= needed && viewer.wordsScroll.bounds.height < needed
+                                && viewer.picture.bounds.height > 300,
+                                "A long transcript must scroll in full below the screenshot: words \(viewer.words.bounds.height) of \(needed), "
+                                + "area \(viewer.wordsScroll.bounds.height), picture \(viewer.picture.bounds.height), viewer \(content.bounds.size)")
+        viewer.close()
     }
 
     static func exportHistory(_ directory: String) async throws {
@@ -266,7 +329,17 @@ extension AnnotateApp {
             viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
             try SettingsCheck.png(content, to: directory + "/viewer-live.png")
             viewer.close()
+            try await keeper.store.save(try HistoryUI.unplaced(started: Date(timeIntervalSinceNow: -3000)))
+            if let unplaced = keeper.store.sessions().first(where: { $0.title == "Unplaced" }) {
+                app.openStoredViewer(unplaced, at: 1)
+                viewer.panel.setFrame(CGRect(x: 0, y: 0, width: 1440, height: 900), display: false)
+                try SettingsCheck.png(content, to: directory + "/viewer-unplaced.png")
+                viewer.close()
+                try keeper.store.remove(unplaced.id)
+            }
         }
+        app.showHistoryNotice(HistoryNotice(text: "Couldn’t copy: a screenshot of this session is missing from its folder.", alert: true))
+        try SettingsCheck.render(app, .history, to: directory, name: "history-alert")
         try SettingsCheck.press("Delete session", in: try HistoryUI.view(app))
         try SettingsCheck.render(app, .history, to: directory, name: "history-deleted")
         keeper.commitDeletion(voiced.id)

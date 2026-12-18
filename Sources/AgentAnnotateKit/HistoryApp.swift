@@ -13,6 +13,7 @@ extension AnnotateApp {
             self?.showSettings(.providers)
         }
         keeper.changed = { [weak self] in self?.historyChanged() }
+        keeper.deletionsKept = { [weak self] in (self?.settings?.page as? HistoryPage)?.deletionsKept() }
         return keeper
     }
 
