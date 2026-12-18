@@ -33,7 +33,7 @@ enum InkTool: Int, CaseIterable {
     }
 }
 
-struct InkMark {
+struct InkMark: Equatable {
     let scene: UInt64
     let tool: InkTool
     let points: [CGPoint]

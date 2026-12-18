@@ -19,7 +19,7 @@ Every keyboard shortcut is an editable default. `Settings → Shortcuts` records
 - [KeyCombo](../../Sources/AgentAnnotateKit/Shortcuts.swift#L4), [Command](../../Sources/AgentAnnotateKit/Shortcuts.swift#L117) and [Shortcuts](../../Sources/AgentAnnotateKit/Shortcuts.swift#L201): combinations, commands, defaults, reserved keys and storage under `shortcuts` in user defaults. Letters match by character, with the key code as the fallback on non-Latin layouts.
 - [HotKeys and CarbonHotKeys](../../Sources/AgentAnnotateKit/Shortcuts.swift#L251): the global registration behind a seam.
 - [AnnotateApp.applyShortcuts](../../Sources/AgentAnnotateKit/AppSettings.swift#L233): registers the picker shortcut and updates the menu, Links and dock tooltips.
-- [AnnotateApp.key](../../Sources/AgentAnnotateKit/App.swift#L178): routes dock and picker keys through the current shortcuts.
+- [AnnotateApp.key](../../Sources/AgentAnnotateKit/App.swift#L182): routes dock and picker keys through the current shortcuts.
 - [ShortcutsPage](../../Sources/AgentAnnotateKit/ShortcutsPage.swift#L174): recording, conflicts, reset, remove and restore.
 
 ## How to prove it

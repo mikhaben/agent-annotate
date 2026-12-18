@@ -185,10 +185,7 @@ extension AnnotateApp {
             togglePause()
         case .viewer:
             guard !session.savingMark else { return }
-            do {
-                let images = try session.markedExport().images
-                if images.isEmpty { showReview() } else { showViewer(images, images.count - 1) }
-            } catch { alert(error) }
+            openCaptures(session)
         case .finish:
             if askingDiscard {
                 keepSession()

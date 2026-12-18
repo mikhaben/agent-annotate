@@ -21,9 +21,9 @@ A user picks Video in the picker to record a movie of the target beside the scre
 
 - [SilentVideo](../../Sources/AgentAnnotateKit/Video.swift#L16) and [save](../../Sources/AgentAnnotateKit/Video.swift#L82): clips, the joined movie with its soundtrack, and the scratch directory.
 - [ClipWriter](../../Sources/AgentAnnotateKit/Video.swift#L178) and [soundtrack](../../Sources/AgentAnnotateKit/Video.swift#L123): a clip's start and end on the capture clock, and the voice laid over the clips.
-- [composeMovie](../../Sources/AgentAnnotateKit/AppFinish.swift#L229): builds `Session.mov` with the voice stretches.
-- [startVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L309) and [NativeCapture.resolve](../../Sources/AgentAnnotateKit/Capture.swift#L175): the stream filter that includes the overlay; [followVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L339) moves it with the window.
-- [saveVideo](../../Sources/AgentAnnotateKit/AppFinish.swift#L506): the save panel when History refused the movie.
+- [composeMovie](../../Sources/AgentAnnotateKit/AppFinish.swift#L254): builds `Session.mov` with the voice stretches.
+- [startVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L306) and [NativeCapture.resolve](../../Sources/AgentAnnotateKit/Capture.swift#L175): the stream filter that includes the overlay; [followVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L336) moves it with the window.
+- [saveVideo](../../Sources/AgentAnnotateKit/AppFinish.swift#L542): the save panel when History refused the movie.
 
 ## How to prove it
 

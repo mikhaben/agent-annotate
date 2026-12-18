@@ -203,7 +203,7 @@ extension AnnotateApp {
         defer { rig.finish() }
         try TransformCheck.store([TransformCheck.spelling], in: rig)
         let (app, _, _) = try await TransformCheck.record(rig)
-        app.showReview()
+        await app.openReview()
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
         try await VoiceCheck.waitUntil("review shows transformed notes") { review.spokenText == "Spoken notes:\none(Fix the header.)" }
         app.setTransformations([TransformCheck.spelling, TransformCheck.bullets])
@@ -227,7 +227,7 @@ extension AnnotateApp {
         rig.holdingText = true
         rig.textReply = { request in (200, VoiceRig.chat("with \(VoiceRig.bearer(request) ?? "")")) }
         let (app, _, _) = try await TransformCheck.record(rig)
-        app.showReview()
+        await app.openReview()
         try await VoiceCheck.waitUntil("the request is in flight") { rig.textRequests.count == 1 }
         rig.keys.stored[.openai] = "sk-replaced"
         app.providerKeyChanged(.openai)

@@ -75,7 +75,7 @@ extension JourneyCheck {
         defer { rig.finish() }
         rig.quitChoice = .finish
         let (app, session, _) = try await recording(rig)
-        app.showReview()
+        await app.openReview()
         try VoiceCheck.expect(session.phase == .review && app.landing == nil, "The review must open before anything lands")
         var replies: [Bool] = []
         try VoiceCheck.expect(app.decideQuit { replies.append($0) } == .terminateLater, "Finish and Copy from review must land first")

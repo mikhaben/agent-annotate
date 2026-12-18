@@ -45,6 +45,8 @@ extension AnnotateApp {
         guard let session, session.phase == .recording || session.phase == .paused,
               dock.attachedSheet == nil, pendingCopy == nil, landingJob == nil, !keepingForQuit else { return }
         finishClock = finishClock ?? environment.services.captureClock()
+        openingCaptures?.cancel()
+        openingCaptures = nil
         copyNotice = nil
         askingDiscard = false
         cleared?.hide.cancel()
@@ -79,6 +81,10 @@ extension AnnotateApp {
                 return
             }
         }
+        guard session.exportIsReady else {
+            prepareThenFinish(session, voiceless: voiceless)
+            return
+        }
         do {
             let marked = try session.markedExport()
             let export = voiceless ? CaptureExport(text: session.text, images: marked.images) : marked
@@ -106,6 +112,22 @@ extension AnnotateApp {
             self.finish()
         }
         voiceHeld = false
+        updateSession()
+    }
+
+    private func prepareThenFinish(_ session: CaptureSession, voiceless: Bool) {
+        landingJob = whenExportIsReady(session) { [weak self] failure in
+            guard let self else { return }
+            landingJob = nil
+            guard failure == nil, dock.attachedSheet == nil else {
+                declineFinish()
+                releaseVoice()
+                if let failure { alert(failure) }
+                return
+            }
+            finish(voiceless: voiceless)
+            await landingJob?.value
+        }
         updateSession()
     }
 
@@ -145,6 +167,7 @@ extension AnnotateApp {
             if !export.isEmpty {
                 landing.copied = export.copy(to: pasteboard())
                 landing.clipboardFailed = !landing.copied
+                await Task.yield()
             }
             if landing.copied, destination == .paste {
                 if let target {
@@ -164,6 +187,8 @@ extension AnnotateApp {
             refreshLanding()
             if !askingQuit { presentDock(dock, landing.pasted == nil) }
             updateSession()
+            await Task.yield()
+            guard !Task.isCancelled else { return }
             await saveToHistory()
             landingJob = nil
             answerQuit(landingIsSafe)
@@ -417,6 +442,17 @@ extension AnnotateApp {
             }
             return
         }
+        guard session.exportIsReady else {
+            openingCaptures?.cancel()
+            openingCaptures = whenExportIsReady(session) { [weak self] failure in
+                guard let self else { return }
+                openingCaptures = nil
+                voiceHeld = false
+                if let failure { alert(failure) } else { showReview() }
+                if !voiceHeld { updateSession() }
+            }
+            return
+        }
         do {
             try session.review()
             pauseVideo()
@@ -594,6 +630,7 @@ extension AnnotateApp {
             guard self.session === session else { return }
             updateSession()
             do {
+                if session.phase != .review { try await session.prepareExport() }
                 let export = session.phase == .review ? session.export : try session.markedExport()
                 var finished = finishedSession(export)
                 if video?.clipsAvailable == true { finished.video = try await composeMovie() }

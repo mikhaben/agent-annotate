@@ -126,7 +126,7 @@ extension JourneyCheck {
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }
         let (app, _, _) = try await recording(rig)
-        app.showReview()
+        await app.openReview()
         let stale = DimPanel()
         stale.panel.setFrame(CGRect(x: 0, y: 0, width: 10, height: 10), display: false)
         stale.view.origin = CGPoint(x: -50, y: -50)
@@ -165,7 +165,7 @@ extension JourneyCheck {
         defer { rig.finish() }
         let (app, session, _) = try await recording(rig)
         try await VoiceCheck.mark(session)
-        app.showReview()
+        await app.openReview()
         let review = try unwrap(app.review)
         review.setVoice(notes: "Spoken notes:\nLead in.\n[2] The footer.", transcribing: false, failure: nil, retry: false)
         let views = VoiceCheck.subviews(of: review.view)

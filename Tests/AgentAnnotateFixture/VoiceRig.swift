@@ -531,6 +531,11 @@ enum VoiceCheck {
 }
 
 extension AnnotateApp {
+    func openReview() async {
+        showReview()
+        await openingCaptures?.value
+    }
+
     func attachVoiceFixture(_ session: CaptureSession) -> RecordingDock {
         anchor = DisplayArea(id: 1, frame: session.frame)
         self.session = session

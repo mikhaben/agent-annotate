@@ -32,7 +32,7 @@ extension AnnotateApp {
         _ = reviewer.attachVoiceFixture(reviewed)
         try await VoiceCheck.waitUntil("the microphone opens") { reviewing.microphone.isOpen }
         try await drawHeld(reviewed, rig: reviewing)
-        reviewer.showReview()
+        await reviewer.openReview()
         reviewing.microphone.speak(loud)
         reviewing.releaseShots()
         try await VoiceCheck.waitUntil("review opens and the take settles") {
@@ -57,7 +57,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(interrupted.phase == .recording && abandoned.pendingCopy == nil,
                               "An interrupted gesture must abandon the copy")
         abandoning.microphone.speak(later)
-        abandoned.showReview()
+        await abandoned.openReview()
         try await VoiceCheck.waitUntil("review sends the take") {
             abandoned.voice?.isPending == false && !abandoning.script.received.isEmpty
         }
@@ -109,7 +109,7 @@ extension AnnotateApp {
         let removed = try keyChangeRig()
         defer { removed.rig.finish() }
         try await VoiceCheck.waitUntil("the microphone opens") { removed.rig.microphone.isOpen }
-        removed.app.showReview()
+        await removed.app.openReview()
         try await VoiceCheck.waitUntil("the first send is refused") { removed.sends.count == 1 }
         removed.rig.keys.stored[.groq] = "gsk_other-key"
         let removedPage = try SettingsCheck.providers(removed.app)
@@ -135,7 +135,7 @@ extension AnnotateApp {
         let replaced = try keyChangeRig()
         defer { replaced.rig.finish() }
         try await VoiceCheck.waitUntil("the microphone opens") { replaced.rig.microphone.isOpen }
-        replaced.app.showReview()
+        await replaced.app.openReview()
         try await VoiceCheck.waitUntil("the first send is refused") { replaced.sends.count == 1 }
         replaced.rig.keys.stored[.openai] = "sk-replaced-key"
         replaced.app.providerKeyChanged(.openai)
@@ -186,7 +186,7 @@ extension AnnotateApp {
                      (2, "A take under 0.1 s must send nothing: OpenAI refuses it with \"Minimum audio length is 0.1 seconds\"")]
         for (index, (sent, message)) in cases.enumerated() {
             try await VoiceCheck.waitUntil("take \(index + 1) opens") { rig.microphone.opened == index + 1 }
-            app.showReview()
+            await app.openReview()
             try await VoiceCheck.waitUntil("take \(index + 1) settles") { app.voice?.isPending == false }
             try await VoiceCheck.quiet()
             try VoiceCheck.expect(rig.script.received.count == sent, message)
@@ -200,7 +200,7 @@ extension AnnotateApp {
         let received = rig.script.received
         try VoiceCheck.expect(Array(received[0].prefix(short.count)) == short && Array(received[1].prefix(quiet.count)) == quiet
                               && Array(received[2].prefix(quiet.count)) == quiet, "Short and quiet takes must send their own audio")
-        app.showReview()
+        await app.openReview()
         try await VoiceCheck.waitUntil("review settles") { app.voice?.isPending == false }
         try VoiceCheck.expect(app.review?.spokenText == "Spoken notes:\nYes. Quiet. Rollover.",
                               "Short and quiet takes must reach the notes, got \(app.review?.spokenText ?? "nil")")

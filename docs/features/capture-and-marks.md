@@ -20,13 +20,14 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Where it lives
 
-- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L241): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L178) routes keys through the current [Shortcuts](shortcuts.md).
+- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L241): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L182) routes keys through the current [Shortcuts](shortcuts.md).
 - [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L38) and [SelectionView](../../Sources/AgentAnnotateKit/Picker.swift#L96): picker controls and the window and region selection overlay with its dimming.
 - [RecordingDock](../../Sources/AgentAnnotateKit/RecordingDock.swift#L110): the recording toolbar, the captures stack and the microphone level.
 - [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L119) and [DimPanel](../../Sources/AgentAnnotateKit/Overlay.swift#L184): the drawing surface and the dim outside the target.
 - [CaptureSession](../../Sources/AgentAnnotateKit/Session.swift#L4): gestures, the armed tool, scenes (one screenshot per scene), pause and the export order.
-- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L116), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L411) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L453): the notice above the toolbar, a closed window and a display change.
-- [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L537): quitting while recording or while History saves.
+- [SceneShots](../../Sources/AgentAnnotateKit/SceneShots.swift#L48): the PNG, the marked export image and the small toolbar image of each screenshot, made off the main actor and reused until its marks change. [PixelBudget](../../Sources/AgentAnnotateKit/PixelBudget.swift#L4) bounds the decoded screenshots a session holds at once.
+- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L116), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L408) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L450): the notice above the toolbar, a closed window and a display change.
+- [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L573): quitting while recording or while History saves.
 - [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L114): ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
 - [History](../../src/lib.rs#L130) in the Rust core: marks per scene with undo, redo and trail erase, reached from Swift through [Marks](../../Sources/AgentAnnotateKit/Marks.swift#L45).
 
@@ -38,6 +39,7 @@ Preconditions: `make check` builds; the fixture uses synthetic frames, never the
 - **Last gesture.** `--last-gesture` presses Return during a drag and expects both marks in the copy.
 - **Regressions.** `--review-regressions` covers a display change clearing a Region selection, Esc asking before discarding work, an earlier scene staying off the live overlay, Cancel with video and the eraser trail.
 - **Outcomes.** `--journey` covers the window closing, the display being unplugged, quit while recording, from review, with a live take and while a result lands, the pause and hidden overlay behind the quit question, Settings pausing, the first permission request, Return before the window list, a rebuilt dim after a display change, Space passing clicks through, Laser only in video, the menu bar label, the microphone level and the picker keys and last target.
+- **Screenshots.** `--screenshots` pushes 12 captures through a budget of 2.5 captures and requires the peak under the limit, every decoded capture released, and each image with its own pixels and marks.
 - **Rust history.** `cargo test --locked` covers scene-preserving trail erase, rectangle hit testing and the eraser reaching both ends of a pin 100 badge.
 - **Live.** Owner only: grant Screen Recording, open the picker with its shortcut on each mode and draw with each tool. See [the testing guide](../../test/TESTING.md#owner-only-checks).
 
@@ -47,6 +49,7 @@ Automated: `make check` runs all of the above except the live step.
 
 - A tool stays armed after a gesture. Clicks reach the app underneath only with Use the app or while Space is held.
 - A screenshot is taken after mouse-up, asynchronously. Code that acts on the session after a gesture waits through `afterCurrentGesture`, not on mouse-up.
+- A landed screenshot is kept compressed, plus one 100-pixel image for the toolbar. A capture that would pass the 256 MB decoded budget waits for an earlier one to be encoded, so its gesture stays pending a little longer.
 - Erasing the last mark of a scene removes that screenshot from the export. Undo brings it back.
 - Pin numbers count across the whole session, so pin 3 names one place even with several screenshots. Numbers of three or more digits widen the badge into a capsule.
 - Any display change pauses recording. Only a removed target display moves the session.
