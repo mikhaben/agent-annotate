@@ -11,12 +11,12 @@ extension Theme {
 }
 
 final class ToolbarButton: DockButton {
-    var glyph: Glyph { didSet { needsDisplay = true } }
+    var glyph: Glyph? { didSet { needsDisplay = true } }
     let go: Bool
     let heading: String?
     private var over = false
 
-    init(_ label: String, glyph: Glyph, go: Bool = false, title: String? = nil, action: @escaping () -> Void) {
+    init(_ label: String, glyph: Glyph? = nil, go: Bool = false, title: String? = nil, action: @escaping () -> Void) {
         self.glyph = glyph
         self.go = go
         self.heading = title
@@ -27,9 +27,10 @@ final class ToolbarButton: DockButton {
 
     private var titleAttributes: [NSAttributedString.Key: Any] { [.font: Theme.font(14, .semibold)] }
 
-    private var titleWidth: CGFloat { heading.map { ceil($0.size(withAttributes: titleAttributes).width) + 7 } ?? 0 }
+    private var titleWidth: CGFloat { heading.map { ceil($0.size(withAttributes: titleAttributes).width) } ?? 0 }
+    private var glyphWidth: CGFloat { glyph == nil ? 0 : heading == nil ? 19 : 26 }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: go ? 64 + titleWidth : 37, height: 37) }
+    override var intrinsicContentSize: NSSize { NSSize(width: go ? 45 + glyphWidth + titleWidth : 37, height: 37) }
 
     override func mouseEntered(with event: NSEvent) {
         over = true
@@ -49,13 +50,13 @@ final class ToolbarButton: DockButton {
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
         let ink = go ? Theme.onAccent : selected ? Theme.accent : Theme.ink
         let x = go ? 11 : (bounds.width - 19) / 2
-        glyph.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink.faded(opacity))
+        glyph?.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink.faded(opacity))
         guard go else { return }
         if let heading {
             var attributes = titleAttributes
             attributes[.foregroundColor] = ink.faded(opacity)
             let size = heading.size(withAttributes: attributes)
-            heading.draw(at: CGPoint(x: x + 19 + 7, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+            heading.draw(at: CGPoint(x: x + glyphWidth, y: (bounds.height - size.height) / 2), withAttributes: attributes)
         }
         let chip = CGRect(x: bounds.width - 30, y: (bounds.height - 20) / 2, width: 20, height: 20)
         chip.fill(Theme.onAccent.withAlphaComponent(0.12 * opacity), radius: 6)
@@ -238,9 +239,7 @@ final class NoticePill: NSView {
             buttons.addArrangedSubview(button)
         }
         if let close = notice.close {
-            let button = DockButton("Close", symbol: "xmark", action: close)
-            button.compact = true
-            buttons.addArrangedSubview(button)
+            buttons.addArrangedSubview(TileButton("Close", glyph: .cross, style: .icon, action: close))
         }
         buttons.isHidden = buttons.arrangedSubviews.isEmpty
         setAccessibilityElement(true)

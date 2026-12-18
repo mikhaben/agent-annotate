@@ -1,7 +1,7 @@
 import AppKit
 
 enum DockTheme {
-    static let background = NSColor(srgbRed: 0.106, green: 0.106, blue: 0.118, alpha: 0.97)
+    static let background = NSColor(srgbRed: 0.09, green: 0.09, blue: 0.102, alpha: 1)
     static let white = NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1)
     static let outline = NSColor.white.withAlphaComponent(0.10)
 }

@@ -22,7 +22,7 @@ final class SegmentButton: DockButton {
     override func draw(_ dirtyRect: NSRect) {
         let opacity: CGFloat = isEnabled ? 1 : 0.35
         if selected { bounds.fill(Theme.dockOn.faded(opacity), radius: Theme.controlRadius) }
-        let ink = (selected ? Theme.accent : Theme.ink).faded(opacity)
+        let ink = (selected ? Theme.accent : Theme.inkSoft).faded(opacity)
         var x: CGFloat = 12
         if let glyph {
             glyph.draw(in: CGRect(x: x, y: (bounds.height - 18) / 2, width: 18, height: 18), color: ink)
@@ -55,7 +55,7 @@ final class PickerDock {
         screenshots = SegmentButton("Screenshots", glyph: .captures) { setVideo(false) }
         video = SegmentButton("Video", glyph: .video) { setVideo(true) }
         voice = SegmentButton("Voice", glyph: .micOff, action: toggleVoice)
-        start = ToolbarButton("Start", glyph: .check, go: true, action: begin)
+        start = ToolbarButton("Start", go: true, title: "Start", action: begin)
         start.toolTip = "Start · Return"
         let close = ToolbarButton("Cancel", glyph: .cross, action: cancel)
         close.toolTip = "Cancel · Esc"

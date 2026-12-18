@@ -40,6 +40,26 @@ final class ThumbnailButton: DockButton {
     override var isFlipped: Bool { false }
 }
 
+final class ThumbnailCross: HoverControl {
+    init(_ label: String) {
+        super.init(frame: .zero)
+        identifier = NSUserInterfaceItemIdentifier(label)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(label)
+        toolTip = label
+        widthAnchor.constraint(equalToConstant: 24).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        bounds.fill(DockTheme.background, radius: 12)
+        bounds.insetBy(dx: 2, dy: 2).fill(hovering ? Theme.attention : Theme.tileHover, radius: 10)
+        Glyph.cross.draw(in: bounds.insetBy(dx: 6, dy: 6), color: hovering ? .white : Theme.ink)
+    }
+}
+
 @MainActor
 final class ReviewDock: NSObject, NSTextViewDelegate {
     let view: DockSurface
@@ -52,7 +72,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
     private let strip = NSStackView()
     private let clean: DockButton
     private let remove: DockButton
-    private let removeThumbnail: DockButton
+    private let removeThumbnail: ThumbnailCross
     private let copy: ToolbarButton
     private let discardButton: DockButton
     private let resumeButton: DockButton
@@ -62,9 +82,10 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
     private let actions: NSStackView
     private let asking: NSStackView
     private let notes = NSTextView()
-    private let spokenScroll = NSTextView.scrollableTextView()
+    private let spokenScroll = NSScrollView()
     private let spokenLabel = NSTextField(labelWithString: "Spoken notes")
-    private let spoken: NSTextView
+    private let spokenLines = stack([], axis: .vertical, spacing: 8)
+    private(set) var spokenText: String?
     private let voiceStatus = NSTextField(wrappingLabelWithString: "")
     private let retry: DockButton
     private let voiceRow: NSStackView
@@ -81,17 +102,12 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
          captureClean: @escaping () -> Void, copyCapture: @escaping () -> Void, retryVoice: @escaping () -> Void) {
         self.session = session
         copyAction = copyCapture
-        guard let spoken = spokenScroll.documentView as? NSTextView else {
-            preconditionFailure("A scrollable text view holds a text view")
-        }
-        self.spoken = spoken
         retry = DockButton("Retry", caption: "Retry", action: retryVoice)
         retry.compact = true
         clean = DockButton("Capture screenshot", symbol: "camera", caption: "Capture screenshot", action: captureClean)
         remove = DockButton("Remove screenshot", symbol: "trash", action: {})
         remove.compact = true
-        removeThumbnail = DockButton("Remove this screenshot", symbol: "xmark", action: {})
-        removeThumbnail.compact = true
+        removeThumbnail = ThumbnailCross("Remove this screenshot")
         copy = ToolbarButton("Copy", glyph: .copy, go: true, title: "Copy", action: {})
         back = DockButton("Previous screenshot", symbol: "chevron.left", action: {})
         forward = DockButton("Next screenshot", symbol: "chevron.right", action: {})
@@ -134,12 +150,10 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         preview = frame
 
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
+        Self.quietScroller(scroll)
         scroll.documentView = notes
-        scroll.wantsLayer = true
-        scroll.layer?.cornerRadius = 12
-        scroll.layer?.backgroundColor = Theme.field.cgColor
+        let field = Surface(fill: Theme.field, radius: 14, ring: Theme.selectionRing)
+        pin(scroll, inside: field, insets: NSEdgeInsets(top: 1, left: 1, bottom: 1, right: 1))
         notes.string = session.text
         notes.font = Theme.font(14)
         notes.textColor = DockTheme.white
@@ -153,16 +167,20 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         notes.textContainer?.widthTracksTextView = true
         notes.textContainerInset = NSSize(width: 9, height: 11)
         notes.setAccessibilityLabel("Instructions")
-        scroll.heightAnchor.constraint(equalToConstant: 74).isActive = true
+        field.heightAnchor.constraint(equalToConstant: 76).isActive = true
         message.textColor = Theme.attentionInk
         message.font = Theme.font(13)
-        spoken.isEditable = false
-        spoken.isSelectable = true
-        spoken.drawsBackground = false
-        spoken.textContainerInset = NSSize(width: 0, height: 2)
-        spoken.setAccessibilityLabel("Spoken notes")
-        spokenScroll.drawsBackground = false
-        spokenScroll.hasVerticalScroller = true
+        let spokenPage = FlippedView()
+        spokenPage.translatesAutoresizingMaskIntoConstraints = false
+        pin(spokenLines, inside: spokenPage)
+        spokenLines.setAccessibilityLabel("Spoken notes")
+        Self.quietScroller(spokenScroll)
+        spokenScroll.documentView = spokenPage
+        NSLayoutConstraint.activate([
+            spokenPage.topAnchor.constraint(equalTo: spokenScroll.contentView.topAnchor),
+            spokenPage.leadingAnchor.constraint(equalTo: spokenScroll.contentView.leadingAnchor),
+            spokenPage.widthAnchor.constraint(equalTo: spokenScroll.contentView.widthAnchor),
+        ])
         spokenScroll.isHidden = true
         voiceStatus.textColor = Theme.attentionInk
         voiceStatus.font = Theme.font(13)
@@ -177,13 +195,13 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         spokenLabel.font = Theme.font(13, .semibold)
         spokenLabel.textColor = Theme.inkFaint
         spokenLabel.isHidden = true
-        let side = NSStackView(views: [instructionsLabel, scroll, spokenLabel, spokenScroll, voiceRow, messageRow])
+        let side = NSStackView(views: [instructionsLabel, field, spokenLabel, spokenScroll, voiceRow, messageRow])
         side.orientation = .vertical
         side.alignment = .leading
         side.spacing = 8
-        side.setCustomSpacing(18, after: scroll)
+        side.setCustomSpacing(18, after: field)
         side.setHuggingPriority(.defaultLow, for: .vertical)
-        for row in [scroll, spokenScroll, voiceRow, messageRow] as [NSView] {
+        for row in [field, spokenScroll, voiceRow, messageRow] as [NSView] {
             row.widthAnchor.constraint(equalTo: side.widthAnchor).isActive = true
         }
         side.widthAnchor.constraint(equalToConstant: 326).isActive = true
@@ -214,18 +232,48 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         view = DockSurface(content, padding: 16)
         super.init()
         notes.delegate = self
-        for button in [copy, back, forward, remove, removeThumbnail, undoRemoval, keep, confirm] as [NSButton] {
+        removeThumbnail.onPress = { [weak self] in self?.removeCapture() }
+        for button in [copy, back, forward, remove, undoRemoval, keep, confirm] as [NSButton] {
             button.target = self
         }
         copy.action = #selector(copyResult)
         back.action = #selector(previous)
         forward.action = #selector(next)
         remove.action = #selector(removeCapture)
-        removeThumbnail.action = #selector(removeCapture)
         undoRemoval.action = #selector(undoRemove)
         keep.action = #selector(keepWork)
         confirm.action = #selector(confirmDiscard)
         update()
+    }
+
+    private static func quietScroller(_ scroll: NSScrollView) {
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        scroll.autohidesScrollers = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    private func showLines(_ notes: String) {
+        for view in spokenLines.arrangedSubviews { view.removeFromSuperview() }
+        for line in SpokenLine.parse(notes) {
+            let words = NSTextField(wrappingLabelWithString: line.text)
+            words.font = Theme.font(14)
+            words.textColor = Theme.ink
+            words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            var row: NSView = words
+            if let shot = line.shot {
+                let chip = TileButton("\(shot + 1)", height: 22) { [weak self] in
+                    guard let self, shownImages.indices.contains(shot) else { return }
+                    show(shot)
+                }
+                chip.identifier = NSUserInterfaceItemIdentifier("Show image \(shot + 1)")
+                chip.setAccessibilityLabel("Show image \(shot + 1)")
+                row = stack([chip, words], spacing: 10, alignment: .top)
+            }
+            spokenLines.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: spokenLines.widthAnchor).isActive = true
+        }
     }
 
     private static func caption(_ title: String) -> NSTextField {
@@ -277,7 +325,6 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
     }
 
     var messageText: String? { messageRow.isHidden ? nil : message.stringValue }
-    var spokenText: String? { spokenScroll.isHidden ? nil : spoken.string }
     var voiceStatusText: String? { voiceRow.isHidden ? nil : voiceStatus.stringValue }
     var thumbnailCount: Int { strip.arrangedSubviews.count }
     var askingDiscard: Bool { !asking.isHidden }
@@ -286,10 +333,9 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
 
     func setVoice(notes: String?, transcribing: Bool, transforming: Bool = false, failure: String?,
                   retry canRetry: Bool) {
-        if spoken.string != notes ?? "" {
-            spoken.string = notes ?? ""
-            spoken.font = Theme.font(14)
-            spoken.textColor = DockTheme.white
+        if spokenText != notes {
+            spokenText = notes
+            showLines(notes ?? "")
         }
         spokenScroll.isHidden = notes == nil
         spokenLabel.isHidden = notes == nil
@@ -340,10 +386,8 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
             removeThumbnail.translatesAutoresizingMaskIntoConstraints = false
             selected.addSubview(removeThumbnail)
             NSLayoutConstraint.activate([
-                removeThumbnail.widthAnchor.constraint(equalToConstant: 20),
-                removeThumbnail.heightAnchor.constraint(equalToConstant: 20),
-                removeThumbnail.trailingAnchor.constraint(equalTo: selected.trailingAnchor, constant: 4),
-                removeThumbnail.topAnchor.constraint(equalTo: selected.topAnchor, constant: -4),
+                removeThumbnail.trailingAnchor.constraint(equalTo: selected.trailingAnchor, constant: 6),
+                removeThumbnail.topAnchor.constraint(equalTo: selected.topAnchor, constant: -6),
             ])
         }
     }
