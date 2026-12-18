@@ -33,10 +33,10 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--transformations` | [Transformations](../docs/features/transformations.md) |
 | `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, picker keys, result focus, Settings pausing, the first permission request, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
-| `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
+| `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
 | `--check-bundle-info <plist> <binary> <icon>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
-| `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review; run by `make fixture`, not `make check` |
+| `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review; run by `make fixture`, not `make check` |
 | `--video-scratch <dir>` | [Video](../docs/features/video.md) scratch cleanup on SIGTERM; not run by `make check` |
 
 **Handles** Accessibility labels set through `DockButton` and `setAccessibilityLabel` in `Sources/AgentAnnotateKit`. Fixtures find buttons by those labels.
@@ -76,5 +76,5 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 - The real global hot key: the picker shortcut from another app, a changed and a removed shortcut, and a combination macOS refuses.
 - A live ScreenCaptureKit video stream with the laser, marks and a voice soundtrack, saved into History: the picture and voice in step across a pause, and a window target moved, resized, moved to another display and hung off an edge.
 - Dimming and its opening after a display is added or removed.
-- History on the real disk: a session saved after a real Finish, its voice and video playing, Show in Finder, Delete and retention reaching the Trash, and Transcribe again against a real provider.
+- History on the real disk: a session saved after a real Finish, its voice and video playing, Show in Finder, Delete and retention reaching the Trash, scrolling a long transcript in the viewer, and Transcribe again against a real provider.
 - With two displays, the menu bar item's first click on the display whose menu bar is not active opens the menu under that click, not on the other display.

@@ -124,6 +124,8 @@ extension AnnotateApp {
         try checkManifestParsing()
         try await checkStoreSave()
         try await checkSaveOffMain()
+        try await checkCrashRecovery()
+        try await checkSavedAgain()
         try await checkStoreFailures()
         try await checkUnreadable()
         try await checkRetention()
@@ -131,13 +133,21 @@ extension AnnotateApp {
         try await checkHistoryPage()
         try await checkSessionDetail()
         try await checkViewer()
-        print("History store, replace, off-main save, failure, unreadable, retention, page, detail, viewer and Transcribe again checks passed")
+        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, detail, viewer and Transcribe again checks passed")
     }
 
     private static func checkManifestParsing() throws {
         let lines = SpokenLine.subtitles("Spoken notes:\nLead in\n[1] first shot\n[2] second\n[1] back again", shots: 2)
         try HistoryCheck.expect(lines == ["Lead in first shot back again", "second"],
                                 "Subtitles must tie each [n] line to screenshot n and the lead-in to the first screenshot: \(lines)")
+        let unplaced = SpokenLine.subtitles("Spoken notes:\nThe whole take\nand a second one", shots: 3)
+        try HistoryCheck.expect(unplaced == [String](repeating: "The whole take\nand a second one", count: 3),
+                                "Words without a screenshot label must show whole on every screenshot: \(unplaced)")
+        let mixed = SpokenLine.subtitles("Spoken notes:\n[1] first shot\nSomewhere", shots: 2)
+        try HistoryCheck.expect(mixed.last == "[1] first shot\nSomewhere",
+                                "A screenshot without words of its own must show the whole transcript while some words are unplaced: \(mixed)")
+        try HistoryCheck.expect(SpokenLine.subtitles("Spoken notes:\n[1] only", shots: 2) == ["only", ""],
+                                "When every word is placed, a screenshot without words must stay empty")
         try HistoryCheck.expect(SessionManifest.clock(72.9) == "1:12", "Durations must read m:ss")
         var manifest = SessionManifest(startedAt: .now, finishedAt: .now, target: "T", copiedText: "", instructions: "Hi",
                                        spokenNotes: "", screenshots: ["1.png"], video: "video.mov", videoSeconds: 72, voice: [],
@@ -255,13 +265,139 @@ extension AnnotateApp {
         try await second.value
         try HistoryCheck.expect(elapsed > .milliseconds(300),
                                 "A 900-second take must take over 300 ms to save for this check to mean anything; it took \(elapsed)")
-        try HistoryCheck.expect(longest < .milliseconds(250),
+        try HistoryCheck.expect(longest < elapsed / 2,
                                 "Saving must not block the main actor: it stalled \(longest) during a \(elapsed) save")
         let entries = store.sessions()
         try HistoryCheck.expect(entries.count == 1 && entries.first?.manifest?.target == "Second",
                                 "Two saves of the same session must end as one entry holding the later finish: \(entries.map(\.id))")
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: store.root.path).filter { $0.hasPrefix(".") }
         try HistoryCheck.expect(leftovers.isEmpty, "Queued saves must leave no staging folder: \(leftovers)")
+    }
+
+    private static func checkCrashRecovery() async throws {
+        let root = try HistoryCheck.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = FileManager.default
+        let movie = Data("movie".utf8)
+        let started = Date(timeIntervalSinceNow: -600)
+        let crashed: @Sendable (SaveStep) -> URL = { step in root.appendingPathComponent("\(step)", isDirectory: true) }
+        let live = HistoryCheck.store(root)
+        try await live.save(try HistoryCheck.session(started: started, target: "First"))
+        guard let id = live.sessions().first?.id else { throw VoiceFailure(message: "No first save") }
+        let clip = root.appendingPathComponent("clip.mov")
+        try movie.write(to: clip)
+        let source = live.root
+        live.reached = { step in
+            try? FileManager.default.createDirectory(at: crashed(step), withIntermediateDirectories: true)
+            try? FileManager.default.copyItem(at: source, to: crashed(step).appendingPathComponent("Sessions"))
+        }
+        try await live.save(try HistoryCheck.session(started: started, target: "Second", video: clip))
+        let restored = root.appendingPathComponent("restored", isDirectory: true)
+        try files.copyItem(at: crashed(.setAside), to: restored)
+        for item in try files.contentsOfDirectory(at: restored.appendingPathComponent("Sessions"), includingPropertiesForKeys: nil)
+        where item.lastPathComponent.hasPrefix(SessionStore.stagingPrefix) {
+            try files.removeItem(at: item)
+        }
+        func launch(_ folder: URL) throws -> [StoredSession] {
+            let rig = try VoiceRig()
+            defer { rig.finish() }
+            let app = HistoryCheck.app(rig, root: folder)
+            guard let keeper = app.history else { throw VoiceFailure(message: "History is missing") }
+            defer { keeper.stop() }
+            let hidden = try files.contentsOfDirectory(atPath: keeper.store.root.path).filter { $0.hasPrefix(".") }
+            try HistoryCheck.expect(hidden.isEmpty, "Launch must leave no half-finished folder in \(folder.lastPathComponent): \(hidden)")
+            return keeper.store.sessions()
+        }
+        for step in SaveStep.allCases {
+            let sessions = try launch(crashed(step))
+            let finished = ![.movieMoved, .filesWritten].contains(step)
+            try HistoryCheck.expect(sessions.first { $0.id == id }?.manifest?.target == (finished ? "Second" : "First"),
+                                    "A crash at \(step) must keep the session under its own id: \(sessions.map(\.title))")
+            try HistoryCheck.expect(sessions.count == (finished ? 1 : 2), "A crash at \(step) left \(sessions.map(\.title))")
+            let video = sessions.first { $0.manifest?.video != nil }
+            try HistoryCheck.expect(try video.map { try Data(contentsOf: $0.file("video.mov")) } == movie,
+                                    "A crash at \(step) must keep the video in History")
+            try HistoryCheck.expect(video?.title == (finished ? "Second" : "Recovered video"), "A crash at \(step) must name the video's session")
+            if step == .filesWritten {
+                try HistoryCheck.expect(video?.manifest?.screenshots == ["1.png", "2.png"], "A recovered video must bring its screenshots along")
+            }
+        }
+        let back = try launch(restored)
+        try HistoryCheck.expect(back.map(\.id) == [id] && back.first?.title == "First",
+                                "A set-aside session whose replacement is gone must come back: \(back.map(\.title))")
+        try await checkStrandedVideo(root, movie: movie)
+    }
+
+    private static func checkStrandedVideo(_ root: URL, movie: Data) async throws {
+        let store = HistoryCheck.store(root.appendingPathComponent("stranded", isDirectory: true))
+        let scratch = root.appendingPathComponent("scratch", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let clip = scratch.appendingPathComponent("clip.mov")
+        try movie.write(to: clip)
+        store.reached = { step in
+            if step == .movieMoved { try? FileManager.default.removeItem(at: scratch) }
+        }
+        let unencodable = FinishedSession.VoiceTake(samples: [0.1, 0.2], sampleRate: 0, transcript: nil, screenshot: nil)
+        do {
+            try await store.save(try HistoryCheck.session(started: .now, voice: [unencodable], video: clip))
+            throw VoiceFailure(message: "A save whose voice can't be encoded must fail")
+        } catch let failure as HistorySaveFailure {
+            try HistoryCheck.expect(failure.reason.hasSuffix("The video returns to History the next time Annotate opens."),
+                                    "A video that can't go back must say where it went: \(failure.reason)")
+        }
+        try HistoryCheck.expect(store.recover() == nil && store.sessions().first?.title == "Recovered video",
+                                "A video that couldn't go back must not be deleted with the failed save")
+    }
+
+    private static func checkSavedAgain() async throws {
+        let root = try HistoryCheck.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let reply = TranscriptScript.Reply.words([WordTiming(word: "new", start: 0.8, end: 1)])
+        let rig = try VoiceRig(replies: [reply, reply])
+        defer { rig.finish() }
+        let app = HistoryCheck.app(rig, root: root)
+        guard let keeper = app.history else { throw VoiceFailure(message: "History is missing") }
+        defer { keeper.stop() }
+        let store = keeper.store
+        let page = try HistoryUI.page(app)
+        let started = Date(timeIntervalSinceNow: -300)
+        try await store.save(try HistoryCheck.voiced(started: started))
+        guard let id = store.sessions().first?.id else { throw VoiceFailure(message: "No session") }
+        rig.script.hold()
+        keeper.transcribeAgain(id)
+        try await store.save(try HistoryCheck.voiced(started: started, target: "Refinished"))
+        let refinished = store.session(id)?.manifest
+        rig.script.release()
+        try await HistoryCheck.waitIdle(keeper)
+        try HistoryCheck.expect(refinished?.target == "Refinished" && store.session(id)?.manifest == refinished,
+                                "Transcribe again must not write an old manifest over a newer save")
+        try HistoryCheck.expect(app.settings?.toast.visibleText?.hasPrefix("This session was saved again while it was transcribing") == true
+                                && app.settings?.toast.actionTitle == "Retry", "An unused transcript must say why and offer Retry")
+        app.settings?.toast.runUndo()
+        try await HistoryCheck.waitIdle(keeper)
+        try HistoryCheck.expect(store.session(id)?.manifest?.spokenNotes.contains("new") == true, "Retry must transcribe the newer save")
+        try await store.save(try HistoryCheck.voiced(started: started, target: "Third"))
+        let third = store.session(id)?.manifest
+        app.settings?.toast.runUndo()
+        try await VoiceCheck.waitUntil("Undo reports the newer save") { app.settings?.toast.visibleText?.contains("was kept") == true }
+        try HistoryCheck.expect(store.session(id)?.manifest == third, "Undo must not write an old manifest over a newer save")
+
+        page.delete(id, reopen: false)
+        try HistoryCheck.expect(store.sessions().isEmpty, "Delete must hide the session at once")
+        try await store.save(try HistoryCheck.voiced(started: started, target: "Fourth"))
+        keeper.commitDeletions()
+        try HistoryCheck.expect(store.sessions().map(\.title) == ["Fourth"], "A session saved again inside its Undo window must be kept")
+        try HistoryCheck.expect(app.settings?.toast.visibleText == nil, "A kept session must not still read as deleted")
+
+        keeper.undoWindow = .milliseconds(20)
+        store.reached = { step in if step == .replaced { Thread.sleep(forTimeInterval: 0.3) } }
+        let save = Task { @MainActor in try await store.save(try HistoryCheck.voiced(started: started, target: "Fifth")) }
+        await Task.yield()
+        page.delete(id, reopen: false)
+        try await save.value
+        try HistoryCheck.expect(store.sessions().map(\.title) == ["Fifth"],
+                                "An Undo window that ends during a save of the same session must not delete it")
+        app.settings?.window.close()
     }
 
     private static func checkStoreFailures() async throws {
@@ -417,6 +553,7 @@ extension AnnotateApp {
                                 "Replacing must offer Undo")
         try HistoryCheck.expect(SettingsCheck.shows("first look", in: view), "The detail must show the new words")
         app.settings?.toast.runUndo()
+        try await VoiceCheck.waitUntil("Undo is written") { keeper.store.session(session.id)?.manifest?.spokenNotes != after.spokenNotes }
         try HistoryCheck.expect(keeper.store.session(session.id)?.manifest == before, "Undo must restore the old transcript exactly")
         rig.transcriber = { _ in FailingTranscriber(failure: EngineFailure(module: .stt, kind: .recoverable, code: "http-401",
                                                                            message: "Incorrect API key"))

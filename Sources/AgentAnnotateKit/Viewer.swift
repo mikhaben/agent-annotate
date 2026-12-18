@@ -25,6 +25,7 @@ final class SessionViewer {
     let forward = TileButton("Forward", glyph: .right, style: .icon) {}
     let picture = NSImageView()
     let words = NSTextField(wrappingLabelWithString: "")
+    let wordsScroll = NSScrollView()
     private let barHolder = NSView()
     private lazy var barHeight = barHolder.heightAnchor.constraint(equalToConstant: 0)
     private(set) var bar: PlayerBar?
@@ -60,18 +61,32 @@ final class SessionViewer {
         picture.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         picture.setContentHuggingPriority(.defaultLow, for: .vertical)
         words.setContentHuggingPriority(.required, for: .vertical)
+        words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         words.setContentCompressionResistancePriority(.required, for: .vertical)
         picture.setAccessibilityLabel("Screenshot")
         words.font = Theme.font(20, .medium)
         words.textColor = Theme.ink
         words.alignment = .center
-        words.maximumNumberOfLines = 4
-        words.translatesAutoresizingMaskIntoConstraints = false
+        let wordsPage = FlippedView()
+        wordsPage.translatesAutoresizingMaskIntoConstraints = false
+        pin(words, inside: wordsPage)
+        wordsScroll.drawsBackground = false
+        wordsScroll.hasVerticalScroller = true
+        wordsScroll.autohidesScrollers = true
+        wordsScroll.scrollerStyle = .overlay
+        wordsScroll.automaticallyAdjustsContentInsets = false
+        wordsScroll.documentView = wordsPage
+        let wordsClip = wordsScroll.contentView
+        let belowWindowSize = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 20)
+        let wordsFit = wordsScroll.heightAnchor.constraint(equalTo: wordsPage.heightAnchor)
+        wordsFit.priority = belowWindowSize
+        let wordsWide = wordsScroll.widthAnchor.constraint(equalToConstant: 760)
+        wordsWide.priority = belowWindowSize
         barHolder.translatesAutoresizingMaskIntoConstraints = false
         toast.translatesAutoresizingMaskIntoConstraints = false
         let actions = stack([transcribe, copy, finder, closeButton], spacing: 8)
         actions.setHuggingPriority(.required, for: .vertical)
-        for view in [counter, actions, back, forward, picture, words, barHolder, toast] as [NSView] {
+        for view in [counter, actions, back, forward, picture, wordsScroll, barHolder, toast] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -87,11 +102,16 @@ final class SessionViewer {
             picture.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 28),
             picture.leadingAnchor.constraint(equalTo: back.trailingAnchor, constant: 24),
             picture.trailingAnchor.constraint(equalTo: forward.leadingAnchor, constant: -24),
-            words.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 24),
-            words.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            words.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
-            words.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -160),
-            barHolder.topAnchor.constraint(equalTo: words.bottomAnchor, constant: 18),
+            wordsScroll.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 24),
+            wordsScroll.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            wordsScroll.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -160),
+            wordsScroll.heightAnchor.constraint(lessThanOrEqualTo: root.heightAnchor, multiplier: 0.3),
+            wordsWide,
+            wordsFit,
+            wordsPage.topAnchor.constraint(equalTo: wordsClip.topAnchor),
+            wordsPage.leadingAnchor.constraint(equalTo: wordsClip.leadingAnchor),
+            wordsPage.widthAnchor.constraint(equalTo: wordsClip.widthAnchor),
+            barHolder.topAnchor.constraint(equalTo: wordsScroll.bottomAnchor, constant: 18),
             barHolder.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             barHolder.widthAnchor.constraint(equalToConstant: 640),
             barHolder.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
@@ -178,7 +198,12 @@ final class SessionViewer {
         transcribe.isHidden = session?.manifest?.hasVoice != true
         transcribe.isEnabled = !running && bar?.player != nil
         transcribe.toolTip = bar?.player == nil ? bar?.unavailable.stringValue : nil
-        words.stringValue = subtitle(session)
+        let said = subtitle(session)
+        if words.stringValue != said {
+            words.stringValue = said
+            words.superview?.scroll(.zero)
+            wordsScroll.flashScrollers()
+        }
         words.textColor = running ? Theme.inkFaint : (session?.manifest?.untranscribed == true ? Theme.attentionInk : Theme.ink)
         bar?.update()
     }

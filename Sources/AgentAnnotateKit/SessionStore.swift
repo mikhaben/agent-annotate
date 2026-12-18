@@ -27,6 +27,10 @@ struct SavedSession: Sendable {
     let hasVideo: Bool
 }
 
+enum SaveStep: CaseIterable, Sendable {
+    case movieMoved, filesWritten, manifestWritten, setAside, replaced
+}
+
 @MainActor
 final class SessionStore: SessionArchive {
     typealias Discard = (URL) throws -> Void
@@ -34,13 +38,17 @@ final class SessionStore: SessionArchive {
     static let thumbnailBudget = 48 * 1024 * 1024
     nonisolated static let stagingPrefix = ".incoming-"
     nonisolated static let replacedPrefix = ".replaced-"
+    nonisolated static let recoveredTarget = "Recovered video"
 
     let root: URL
     private let discard: Discard
     private let thumbnails = NSCache<NSString, CGImage>()
     private(set) var hidden: Set<String> = []
-    private var saving: Task<SavedSession, any Error>?
+    private var writing: Task<Void, Never>?
+    private var saves = 0
     var changed: (() -> Void)?
+    var savedAgain: ((String) -> Void)?
+    var reached: @Sendable (SaveStep) -> Void = { _ in }
     var measureVideo: (URL) async -> Double? = { url in
         guard let duration = try? await AVURLAsset(url: url).load(.duration), duration.isNumeric else { return nil }
         return duration.seconds
@@ -63,24 +71,47 @@ final class SessionStore: SessionArchive {
     private var files: FileManager { .default }
 
     func save(_ session: FinishedSession) async throws {
-        let previous = saving
-        let root = root
-        let task = Task.detached(priority: .userInitiated) {
-            _ = await previous?.result
-            do {
-                return try Self.commit(session, root: root)
-            } catch {
-                throw HistorySaveFailure.describe(error, root: root, free: Self.freeSpace(at: root))
-            }
+        saves += 1
+        defer { saves -= 1 }
+        if !hidden.isEmpty, let id = sessions(includingHidden: true).first(where: { $0.manifest?.startedAt == session.startedAt })?.id {
+            keep(id)
         }
-        saving = task
-        let saved = try await task.value
+        let reached = reached
+        let saved = try await write { root in try Self.commit(session, root: root, reached: reached) }
+        keep(saved.id)
         forgetThumbnails()
         if saved.hasVideo { measure(saved.id) }
         changed?()
     }
 
-    private nonisolated static func commit(_ session: FinishedSession, root: URL) throws -> SavedSession {
+    private func keep(_ id: String) {
+        if hidden.contains(id) { savedAgain?(id) }
+    }
+
+    private func write<Value: Sendable>(_ work: @escaping @Sendable (URL) throws -> Value) async throws -> Value {
+        let previous = writing
+        let root = root
+        let task = Task.detached(priority: .userInitiated) {
+            await previous?.value
+            do {
+                return try work(root)
+            } catch {
+                throw HistorySaveFailure.describe(error, root: root, free: Self.freeSpace(at: root))
+            }
+        }
+        writing = Task.detached { _ = await task.result }
+        return try await task.value
+    }
+
+    func savesSettled() async {
+        while saves > 0 {
+            await writing?.value
+            await Task.yield()
+        }
+    }
+
+    private nonisolated static func commit(_ session: FinishedSession, root: URL,
+                                                   reached: (SaveStep) -> Void) throws -> SavedSession {
         let files = FileManager.default
         try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let staging = root.appendingPathComponent(stagingPrefix + UUID().uuidString, isDirectory: true)
@@ -94,11 +125,12 @@ final class SessionStore: SessionArchive {
                 try files.moveItem(at: video, to: destination)
                 movedVideo = (video, destination)
                 videoName = destination.lastPathComponent
+                reached(.movieMoved)
             }
             var names: [String] = []
             for (index, png) in session.screenshots.enumerated() {
                 let name = "\(index + 1).png"
-                try png.write(to: staging.appendingPathComponent(name), options: .withoutOverwriting)
+                try png.write(to: staging.appendingPathComponent(name), options: .atomic)
                 names.append(name)
             }
             var takes: [SessionManifest.Take] = []
@@ -114,7 +146,7 @@ final class SessionStore: SessionArchive {
                                                   firstSample: take.timing.firstSample,
                                                   observedOffset: take.timing.observedOffset))
             }
-            let existing = stored(in: root).first { $0.manifest?.startedAt == session.startedAt }
+            reached(.filesWritten)
             let manifest = SessionManifest(startedAt: session.startedAt, finishedAt: session.finishedAt,
                                            target: session.target, copiedText: session.copiedText,
                                            instructions: session.instructions, spokenNotes: session.spokenNotes,
@@ -122,42 +154,54 @@ final class SessionStore: SessionArchive {
                                            voiceProvider: session.voiceProvider, voiceModel: session.voiceModel,
                                            notesShots: session.notesShots.map { .init(captured: $0.captured, kept: $0.kept) })
             try write(manifest, in: staging)
-            let id: String
-            if let existing {
-                id = existing.id
-                try swap(staging, into: existing.folder, root: root)
-            } else {
-                id = uniqueID(for: session.finishedAt, root: root)
-                try files.moveItem(at: staging, to: root.appendingPathComponent(id, isDirectory: true))
-            }
+            reached(.manifestWritten)
+            let id = try place(staging, startedAt: session.startedAt, finishedAt: session.finishedAt, root: root, reached: reached)
             return SavedSession(id: id, hasVideo: videoName != nil)
         } catch {
-            if let movedVideo { try? files.moveItem(at: movedVideo.to, to: movedVideo.from) }
+            if let movedVideo {
+                do { try files.moveItem(at: movedVideo.to, to: movedVideo.from) } catch {
+                    let cause = HistorySaveFailure.describe(error, root: root, free: freeSpace(at: root)).reason
+                    throw HistorySaveFailure(reason: cause + " The video returns to History the next time Annotate opens.")
+                }
+            }
             try? files.removeItem(at: staging)
             throw error
         }
     }
 
-    private nonisolated static func swap(_ staging: URL, into folder: URL, root: URL) throws {
+    private nonisolated static func place(_ staging: URL, startedAt: Date, finishedAt: Date, root: URL,
+                                          reached: (SaveStep) -> Void) throws -> String {
         let files = FileManager.default
-        let aside = root.appendingPathComponent(replacedPrefix + UUID().uuidString, isDirectory: true)
-        try files.moveItem(at: folder, to: aside)
+        guard let existing = stored(in: root).first(where: { $0.manifest?.startedAt == startedAt }) else {
+            let id = uniqueID(for: finishedAt, root: root)
+            try files.moveItem(at: staging, to: root.appendingPathComponent(id, isDirectory: true))
+            return id
+        }
+        let aside = root.appendingPathComponent(replacedPrefix + existing.id, isDirectory: true)
+        try? files.removeItem(at: aside)
+        try files.moveItem(at: existing.folder, to: aside)
+        reached(.setAside)
         do {
-            try files.moveItem(at: staging, to: folder)
+            try files.moveItem(at: staging, to: existing.folder)
         } catch {
-            try? files.moveItem(at: aside, to: folder)
+            try? files.moveItem(at: aside, to: existing.folder)
             throw error
         }
+        reached(.replaced)
         try? files.removeItem(at: aside)
+        return existing.id
     }
 
     private func measure(_ id: String) {
         Task { [weak self] in
             guard let self, let session = session(id), let video = session.manifest?.video,
-                  let seconds = await measureVideo(session.file(video)),
-                  var latest = self.session(id)?.manifest, latest.video == video else { return }
-            latest.videoSeconds = seconds
-            try? update(id, latest)
+                  let seconds = await measureVideo(session.file(video)) else { return }
+            _ = try? await update(id) { latest in
+                guard latest.video == video else { return nil }
+                var measured = latest
+                measured.videoSeconds = seconds
+                return measured
+            }
         }
     }
 
@@ -166,16 +210,18 @@ final class SessionStore: SessionArchive {
         try data.write(to: folder.appendingPathComponent(SessionManifest.fileName), options: .atomic)
     }
 
-    func update(_ id: String, _ manifest: SessionManifest) throws {
-        guard let session = session(id) else {
-            throw HistorySaveFailure(reason: "the session is no longer in History.")
-        }
-        do {
-            try Self.write(manifest, in: session.folder)
-        } catch {
-            throw HistorySaveFailure.describe(error, root: root, free: freeSpace())
+    func update(_ id: String, _ change: @escaping @Sendable (SessionManifest) -> SessionManifest?) async throws -> Bool {
+        let updated = try await write { root in
+            let folder = root.appendingPathComponent(id, isDirectory: true)
+            guard let latest = Self.load(folder, created: .distantPast).manifest else {
+                throw HistorySaveFailure(reason: "the session is no longer in History.")
+            }
+            guard let next = change(latest) else { return false }
+            try Self.write(next, in: folder)
+            return true
         }
         changed?()
+        return updated
     }
 
     private nonisolated static func uniqueID(for date: Date, root: URL) -> String {
@@ -276,11 +322,52 @@ final class SessionStore: SessionArchive {
         sessions(includingHidden: true).filter { $0.date < cutoff && !keeping.contains($0.id) }
     }
 
-    func sweepStaging() {
-        guard let items = try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: []) else { return }
-        for item in items where [Self.stagingPrefix, Self.replacedPrefix].contains(where: item.lastPathComponent.hasPrefix) {
-            try? files.removeItem(at: item)
+    func recover() -> HistorySaveFailure? {
+        var failure: HistorySaveFailure?
+        for aside in leftovers(Self.replacedPrefix) {
+            let folder = root.appendingPathComponent(String(aside.lastPathComponent.dropFirst(Self.replacedPrefix.count)), isDirectory: true)
+            do {
+                if files.fileExists(atPath: folder.path) {
+                    try files.removeItem(at: aside)
+                } else {
+                    try files.moveItem(at: aside, to: folder)
+                }
+            } catch {
+                failure = HistorySaveFailure.describe(error, root: root, free: freeSpace())
+            }
         }
+        for staging in leftovers(Self.stagingPrefix) {
+            do {
+                guard let manifest = try Self.recoveredManifest(staging) else {
+                    try files.removeItem(at: staging)
+                    continue
+                }
+                let id = try Self.place(staging, startedAt: manifest.startedAt, finishedAt: manifest.finishedAt, root: root) { _ in }
+                if manifest.video != nil { measure(id) }
+            } catch {
+                failure = HistorySaveFailure.describe(error, root: root, free: freeSpace())
+            }
+        }
+        return failure
+    }
+
+    private func leftovers(_ prefix: String) -> [URL] {
+        let items = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [])) ?? []
+        return items.filter { $0.lastPathComponent.hasPrefix(prefix) }
+    }
+
+    private nonisolated static func recoveredManifest(_ staging: URL) throws -> SessionManifest? {
+        let files = FileManager.default
+        let created = (try? staging.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
+        if let manifest = load(staging, created: created).manifest { return manifest }
+        let names = try files.contentsOfDirectory(atPath: staging.path)
+        guard let video = names.first(where: { $0.hasPrefix("video.") }) else { return nil }
+        let manifest = SessionManifest(startedAt: created, finishedAt: created, target: recoveredTarget, copiedText: "",
+                                       instructions: "", spokenNotes: "",
+                                       screenshots: Array((1...).lazy.map { "\($0).png" }.prefix { names.contains($0) }),
+                                       video: video, videoSeconds: nil, voice: [], voiceProvider: nil, voiceModel: nil, notesShots: [])
+        try write(manifest, in: staging)
+        return manifest
     }
 
     func image(_ session: StoredSession, _ index: Int) -> Data? {

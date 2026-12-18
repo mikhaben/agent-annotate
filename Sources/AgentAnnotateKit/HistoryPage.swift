@@ -302,13 +302,30 @@ final class HistoryPage: SettingsPage {
 
     func delete(_ id: String, reopen: Bool) {
         guard let keeper else { return }
+        let next = detail?.session.id == id ? neighbour(of: id) : nil
         keeper.delete(id)
-        app.settings?.toast.show("Session deleted", action: "Undo", lasts: HistoryKeeper.undoWindow) { [weak self] in
+        if let next { open(next) }
+        app.settings?.toast.show(deletionText, action: "Undo", lasts: HistoryKeeper.undoWindow) { [weak self] in
             guard let self else { return }
-            keeper.undoDelete(id)
+            keeper.undoDeletions()
             refresh()
             if reopen { open(id) }
         }
+    }
+
+    private func neighbour(of id: String) -> String? {
+        guard let at = sessions.firstIndex(where: { $0.id == id }) else { return nil }
+        return (sessions[(at + 1)...].first { $0.manifest != nil } ?? sessions[..<at].last { $0.manifest != nil })?.id
+    }
+
+    private var deletionText: String {
+        let count = keeper?.pendingDeletions.count ?? 0
+        return count > 1 ? "\(count) sessions deleted" : "Session deleted"
+    }
+
+    func deletionsKept() {
+        guard let toast = app.settings?.toast, toast.actionTitle == "Undo", toast.visibleText?.hasSuffix("deleted") == true else { return }
+        if keeper?.pendingDeletions.isEmpty == false { toast.reword(deletionText) } else { toast.dismiss() }
     }
 
     func key(_ event: NSEvent) -> Bool {
