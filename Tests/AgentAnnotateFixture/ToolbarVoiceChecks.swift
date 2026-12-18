@@ -53,7 +53,7 @@ extension ToolbarCheck {
         try await VoiceCheck.waitUntil("a second take starts") { rig.microphone.opened == 2 }
         app.handle(.voice)
         try await VoiceCheck.waitUntil("the second take is transcribed") { app.voice?.spoken.count == 2 }
-        try VoiceCheck.expect(session.spokenNotes == "Spoken notes:\n[1] header\n[2] footer" || session.spokenNotes == "Spoken notes:\nheader\n[2] footer",
+        try VoiceCheck.expect(session.spokenNotes == "Spoken notes:\n[1] header\n[2] footer",
                               "Words must stay under the screenshot they were said over across a gap, got \(session.spokenNotes ?? "nil")")
         let starts = app.voice?.takes.flatMap(\.stretches).map(\.start) ?? []
         try VoiceCheck.expect(starts == [1_000_000_000, 9_000_000_000], "The soundtrack must keep the silence between takes, got \(starts)")

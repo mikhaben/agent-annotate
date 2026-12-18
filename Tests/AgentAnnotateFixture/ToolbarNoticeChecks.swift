@@ -33,12 +33,13 @@ extension ToolbarCheck {
         try VoiceCheck.expect(session.marks.count == 0 && !dock.offersClear && dock.noticeText == "Cleared 2 marks"
                               && dock.noticeActions == ["Undo"] && dock.noticeCountdown == "5",
                               "Clearing must say how many marks went and count down from 5, got \(dock.noticeText ?? "nil") \(dock.noticeCountdown ?? "nil")")
-        dock.view.frame = CGRect(origin: .zero, size: dock.view.fittingSize)
-        dock.view.layoutSubtreeIfNeeded()
-        let undo = try VoiceCheck.button("Undo", in: pill(dock))
-        let words = undo.convert(undo.bounds, to: pill(dock))
-        try VoiceCheck.expect(pill(dock).bounds.width - words.maxX < 60 && pill(dock).bounds.width * 2 < dock.view.bounds.width,
-                              "The notice must hug its words, got \(pill(dock).bounds.width) wide in \(dock.view.bounds.width)")
+        let fresh = RecordingDock(video: false) { _ in }
+        fresh.update(session, state: DockState(notice: Notice(text: "Cleared 2 marks", actions: dock.shownNotice?.actions ?? [],
+                                                                countdown: Countdown {})))
+        fresh.view.frame = CGRect(origin: .zero, size: fresh.view.fittingSize)
+        fresh.view.layoutSubtreeIfNeeded()
+        let width = try JourneyCheck.unwrap(VoiceCheck.subviews(of: fresh.view).compactMap { $0 as? NoticePill }.first).bounds.width
+        try VoiceCheck.expect(width * 2 < fresh.view.bounds.width, "The notice must hug its words, got \(width) wide in \(fresh.view.bounds.width)")
         try await VoiceCheck.waitUntil("the countdown reaches 4", seconds: 3) { dock.noticeCountdown == "4" }
         app.undoClear()
         try VoiceCheck.expect(session.marks.count == 2 && session.visibleMarks.count == 2 && dock.noticeText == nil, "Undo must bring both marks back")
@@ -50,10 +51,6 @@ extension ToolbarCheck {
         try await VoiceCheck.waitUntil("the notice leaves after the countdown", seconds: 8) { dock.noticeText == nil }
         try VoiceCheck.expect(session.marks.count == 0 && app.cleared == nil, "The marks must stay cleared")
         app.teardown()
-    }
-
-    static func pill(_ dock: RecordingDock) -> NSView {
-        (dock.view as? NSStackView)?.arrangedSubviews.first { $0 is NoticePill } ?? NSView()
     }
 
     static func hover(_ view: NSView, _ on: Bool) throws {

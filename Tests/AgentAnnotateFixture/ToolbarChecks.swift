@@ -136,10 +136,11 @@ enum ToolbarCheck {
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 30, y: 10))
         app.handle(.newScreenshot)
-        try VoiceCheck.expect(session.visibleMarks.isEmpty, "S while a mark is saving must clear it from the screen at once")
+        let cleared = session.visibleMarks.isEmpty
         let saving = session.pendingMark
         rig.releaseShots()
         await saving?.value
+        try VoiceCheck.expect(cleared, "S while a mark is saving must clear it from the screen at once")
         try VoiceCheck.expect(session.marks.count == 1 && session.visibleMarks.isEmpty && session.marksOnScreen == 0,
                               "The saved mark must stay in its own finished screenshot")
         app.teardown()
@@ -239,7 +240,7 @@ enum ToolbarCheck {
         }
         let off = zip(expected, shown).filter { abs(Int($0) - Int($1)) > 48 }.count
         let inked = expected.filter { $0 > 0 }.count
-        try VoiceCheck.expect(sheet.width == 800 && inked > 100 && off * 500 < inked,
+        try VoiceCheck.expect(sheet.width == 800 && inked > 100 && off * 5000 < inked,
                               "The marks on screen must look like the exported ones \(when): \(off) of \(inked) inked values differ")
     }
 
