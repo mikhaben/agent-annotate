@@ -88,11 +88,23 @@ final class VoiceRecorder {
         var samples: [Float] = []
         var timing = TakeTiming()
         var paused = false
+        var opened: UInt64 = 0
+        var pauses: [Pause] = []
+        var firstSample: UInt64?
         var stopRequested = false
         var cutoff: UInt64?
         var result: SpokenTake?
         var transcript: String?
         var job: Task<Void, Never>?
+
+        var stretches: [VoiceStretch] {
+            VoiceRecorder.stretches(samples, from: firstSample ?? opened, pauses: pauses)
+        }
+    }
+
+    struct Pause {
+        let from: UInt64
+        var to: UInt64?
     }
 
     private enum Terminal {
@@ -176,6 +188,11 @@ final class VoiceRecorder {
         if let live, gateWasOpen != (next == .recording) {
             if next == .recording { live.paused = true }
             let clicked = services.captureClock()
+            if next != .recording {
+                live.pauses.append(Pause(from: clicked))
+            } else if let last = live.pauses.indices.last {
+                live.pauses[last].to = clicked
+            }
             let applied = engine?.input.setPaused(next != .recording) ?? false
             if !applied, opening, next != .recording, live.cutoff == nil { live.cutoff = clicked }
         }
@@ -205,6 +222,30 @@ final class VoiceRecorder {
         while driver != nil, !idle, !closed {
             await withCheckedContinuation { idleWaiters.append($0) }
         }
+    }
+
+    func collected() async {
+        while !closed, live != nil {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    nonisolated static func stretches(_ samples: [Float], from first: UInt64, pauses: [Pause]) -> [VoiceStretch] {
+        let nanoseconds = 1_000_000_000 / VoiceAudio.sampleRate
+        var stretches: [VoiceStretch] = []
+        var start = first
+        var offset = 0
+        for pause in pauses {
+            guard let resumed = pause.to, resumed > start else { continue }
+            if pause.from > start {
+                let end = min(samples.count, offset + Int((Double(pause.from - start) / nanoseconds).rounded()))
+                if end > offset { stretches.append(VoiceStretch(start: start, samples: samples[offset..<end])) }
+                offset = end
+            }
+            start = resumed
+        }
+        if offset < samples.count { stretches.append(VoiceStretch(start: start, samples: samples[offset...])) }
+        return stretches
     }
 
     func settled() async {
@@ -270,6 +311,7 @@ final class VoiceRecorder {
         }
         guard let engine, !closed, mode == .recording else { return }
         let take = Take()
+        take.opened = services.captureClock()
         live = take
         takes.append(take)
         opening = true
@@ -337,6 +379,7 @@ final class VoiceRecorder {
         guard !closed else { return }
         let kept = take.cutoff.map { cutoff in timing.firstSampleNanoseconds.map { $0 < cutoff } ?? false } ?? true
         let audio = kept ? samples : []
+        take.firstSample = timing.firstSampleNanoseconds
         if !take.paused {
             take.timing = TakeTiming(firstSample: timing.firstSampleNanoseconds,
                                      observedOffset: timing.maximumObservedOffsetNanoseconds)

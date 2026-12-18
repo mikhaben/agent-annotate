@@ -28,6 +28,7 @@ enum Theme {
 
     static let attention = srgb(0xFF6B4A)
     static let attentionInk = srgb(0xFF8E75)
+    static let recording = srgb(0xFF5F57)
     static let attentionFill = srgb(0xFF6B4A, 0.12)
 
     static let controlRadius: CGFloat = 10

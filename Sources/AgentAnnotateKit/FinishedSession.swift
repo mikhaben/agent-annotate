@@ -16,7 +16,7 @@ struct FinishedSession {
     let instructions: String
     let spokenNotes: String
     let screenshots: [Data]
-    let video: URL?
+    var video: URL?
     let voice: [VoiceTake]
     let voiceProvider: String?
     let voiceModel: String?

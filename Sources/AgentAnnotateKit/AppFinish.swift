@@ -23,7 +23,7 @@ struct Landing {
 
 extension AnnotateApp {
     var voiceMode: VoiceRecorder.Mode {
-        guard let session, pendingCopy == nil else { return .stopped }
+        guard let session, pendingCopy == nil, !keepingForQuit else { return .stopped }
         switch session.phase {
         case .recording: return voiceHeld || finishFailed ? .paused : .recording
         case .paused: return .paused
@@ -43,7 +43,8 @@ extension AnnotateApp {
 
     func finish(voiceless: Bool = false) {
         guard let session, session.phase == .recording || session.phase == .paused,
-              dock.attachedSheet == nil, pendingCopy == nil, landingJob == nil else { return }
+              dock.attachedSheet == nil, pendingCopy == nil, landingJob == nil, !keepingForQuit else { return }
+        finishClock = finishClock ?? environment.services.captureClock()
         copyNotice = nil
         askingDiscard = false
         cleared?.hide.cancel()
@@ -52,7 +53,7 @@ extension AnnotateApp {
         if session.afterCurrentGesture({ [weak self, weak session] committed in
             guard let self, let session, self.session === session else { return }
             self.voiceHeld = false
-            if committed { self.finish(voiceless: voiceless) } else { self.abandonQuit() }
+            if committed { self.finish(voiceless: voiceless) } else { self.declineFinish() }
             if !self.voiceHeld { self.updateSession() }
         }) {
             return
@@ -64,7 +65,7 @@ extension AnnotateApp {
             }
             if voice?.takeFailure != nil {
                 finishFailed = true
-                abandonQuit()
+                answerQuit(false)
                 releaseVoice()
                 return
             }
@@ -73,7 +74,7 @@ extension AnnotateApp {
                 return
             }
             if transformFailure != nil {
-                abandonQuit()
+                answerQuit(false)
                 showReview()
                 return
             }
@@ -83,14 +84,14 @@ extension AnnotateApp {
             let export = voiceless ? CaptureExport(text: session.text, images: marked.images) : marked
             guard !export.isEmpty || video?.clipsAvailable == true else {
                 copyNotice = voice != nil ? "No speech heard" : "Nothing captured yet"
-                abandonQuit()
+                declineFinish()
                 releaseVoice()
                 return
             }
             finishFailed = false
             land(export, voiceless: voiceless)
         } catch {
-            abandonQuit()
+            declineFinish()
             releaseVoice()
             alert(error)
         }
@@ -108,9 +109,15 @@ extension AnnotateApp {
         updateSession()
     }
 
-    func abandonQuit() {
-        quitReply?(false)
+    func answerQuit(_ quits: Bool) {
+        let reply = quitReply
         quitReply = nil
+        reply?(quits)
+    }
+
+    private func declineFinish() {
+        finishClock = nil
+        answerQuit(false)
     }
 
     func land(_ export: CaptureExport, voiceless: Bool) {
@@ -121,6 +128,7 @@ extension AnnotateApp {
         resultTimer?.cancel()
         if session.phase != .review {
             do { try session.review(images: export.images) } catch {
+                declineFinish()
                 releaseVoice()
                 alert(error)
                 return
@@ -133,20 +141,14 @@ extension AnnotateApp {
         let target = pasteTarget
         landingJob = Task { [weak self, weak session] in
             guard let self, let session else { return }
-            var movie: URL?
-            var movieError: String?
-            if video?.clipsAvailable == true {
-                do { movie = try await composeMovie() } catch { movieError = error.localizedDescription }
-            }
-            guard !Task.isCancelled, self.session === session else { return }
-            var landing = Landing(export: export, finished: finishedSession(export, movie: movie), silence: silence)
-            landing.movieError = movieError.map { "The video could not be written: \($0)" }
+            var landing = Landing(export: export, finished: finishedSession(export), silence: silence)
             if !export.isEmpty {
                 landing.copied = export.copy(to: pasteboard())
                 landing.clipboardFailed = !landing.copied
             }
             if landing.copied, destination == .paste {
                 if let target {
+                    dock.orderOut(nil)
                     switch await environment.pasteBack(target) {
                     case .pasted: landing.pasted = target.name
                     case .notAllowed: landing.needsAccessibility = true
@@ -157,16 +159,14 @@ extension AnnotateApp {
                 }
             }
             guard !Task.isCancelled, self.session === session else { return }
-            landing.movie = movie
+            landing.saving = true
             self.landing = landing
             refreshLanding()
+            presentDock(dock, landing.pasted == nil)
             updateSession()
             await saveToHistory()
             landingJob = nil
-            if let reply = quitReply {
-                quitReply = nil
-                reply(landingIsSafe)
-            }
+            answerQuit(landingIsSafe)
         }
         updateSession()
     }
@@ -177,6 +177,7 @@ extension AnnotateApp {
         guard var landing else { return }
         landing.saving = true
         landing.archiveError = nil
+        landing.movieError = nil
         self.landing = landing
         refreshLanding()
         let slow = Task { [weak self] in
@@ -185,7 +186,21 @@ extension AnnotateApp {
             self.landing?.slowSave = true
             refreshLanding()
         }
-        let finished = landing.finished
+        if landing.movie == nil, video?.clipsAvailable == true {
+            do {
+                landing.movie = try await composeMovie()
+            } catch {
+                landing.movieError = "The video could not be written: \(error.localizedDescription)"
+            }
+            self.landing?.movie = landing.movie
+            self.landing?.movieError = landing.movieError
+        }
+        guard !Task.isCancelled else {
+            slow.cancel()
+            return
+        }
+        var finished = landing.finished
+        finished.video = landing.movie
         var failure: String?
         do { try await environment.archive.save(finished) } catch { failure = error.localizedDescription }
         slow.cancel()
@@ -215,26 +230,24 @@ extension AnnotateApp {
         guard let video else { throw CaptureIssue.noVideo }
         let destination = video.directory.appending(path: "Session.mov")
         try? FileManager.default.removeItem(at: destination)
-        let soundtrack = voice?.takes.flatMap(\.samples) ?? []
-        try await video.save(to: destination, soundtrack: soundtrack.isEmpty ? nil : soundtrack,
-                             sampleRate: VoiceAudio.sampleRate)
+        try await video.save(to: destination, voice: voice?.takes.flatMap(\.stretches) ?? [])
         return destination
     }
 
-    func finishedSession(_ export: CaptureExport, movie: URL?) -> FinishedSession {
+    func finishedSession(_ export: CaptureExport) -> FinishedSession {
         guard let session else { preconditionFailure("A finished session exists while landing") }
         let takes = voice?.takes ?? []
         return FinishedSession(
             startedAt: session.startedAt, finishedAt: Date(), target: targetName(session.target),
             copiedText: export.text, instructions: session.text, spokenNotes: session.shownNotes ?? "",
-            screenshots: export.images, video: movie,
+            screenshots: export.images, video: nil,
             voice: takes.map { take in
                 FinishedSession.VoiceTake(samples: take.samples, sampleRate: VoiceAudio.sampleRate,
                                           transcript: take.transcript,
                                           screenshot: take.timing.firstSample.flatMap { session.screenshot(shownAt: $0) },
                                           timing: take.timing)
             },
-            voiceProvider: voice == nil ? nil : voiceChoice.provider.name,
+            voiceProvider: voice == nil ? nil : voiceChoice.provider.rawValue,
             voiceModel: voice == nil ? nil : voiceChoice.model,
             notesShots: session.notesShots)
     }
@@ -242,7 +255,9 @@ extension AnnotateApp {
     var landingIsSafe: Bool {
         guard let landing else { return true }
         guard !landing.saving else { return false }
-        return landing.archiveError == nil || (landing.movie == nil && voice?.takeFailure == nil)
+        if landing.movieError != nil, video?.hasUnsavedRecording == true { return false }
+        return landing.archiveError == nil
+            || (!landing.clipboardFailed && landing.movie == nil && voice?.takeFailure == nil)
     }
 
     func landingText(_ landing: Landing) -> String {
@@ -250,7 +265,10 @@ extension AnnotateApp {
         let notes = !landing.export.text.isEmpty
         let what = shots == 0 ? "notes" : (shots == 1 ? "1 screenshot" : "\(shots) screenshots") + (notes ? " and notes" : "")
         if landing.clipboardFailed { return "Couldn’t write to the clipboard." }
-        if landing.export.isEmpty { return landing.archiveError == nil ? "Video kept in History" : "Video not saved" }
+        if landing.export.isEmpty {
+            if landing.saving { return "Saving the video…" }
+            return landing.archiveError == nil && landing.movieError == nil ? "Video kept in History" : "Video not saved"
+        }
         if let app = landing.pasted { return "Pasted \(what) into \(app)" }
         return "Copied \(what)"
     }
@@ -274,11 +292,13 @@ extension AnnotateApp {
         if landing.clipboardFailed {
             actions.append(NoticeAction(title: "Retry copy", style: .primary) { [weak self] in self?.retryCopy() })
         }
-        if landing.archiveError != nil {
+        if landing.archiveError != nil || landing.movieError != nil {
             actions.append(NoticeAction(title: "Retry save", style: .primary) { [weak self] in self?.retrySave() })
         }
         if landing.movie != nil, landing.archiveError != nil {
             actions.append(NoticeAction(title: "Save video…") { [weak self] in self?.saveVideo() })
+        }
+        if !landing.saving, !landingIsSafe {
             actions.append(NoticeAction(title: "Discard", style: .danger) { [weak self] in self?.teardown() })
         }
         actions.append(NoticeAction(title: "Review") { [weak self] in self?.openLandedReview() })
@@ -296,12 +316,12 @@ extension AnnotateApp {
 
     var resultNotice: NoticePill? { dock.contentView as? NoticePill }
 
-    func showLanding() {
+    func showLanding(focus: Bool = false) {
         guard let notice = landingNotice else { return }
         review = nil
         let pill = NoticePill()
         pill.show(notice)
-        place(pill, key: true)
+        place(pill, key: focus)
         resultTimer?.cancel()
         if landing?.warns == false, landing?.saving == false {
             resultTimer = Task { [weak self] in
@@ -334,7 +354,9 @@ extension AnnotateApp {
         guard landing != nil, landingJob == nil else { return }
         landingJob = Task { [weak self] in
             await self?.saveToHistory()
-            self?.landingJob = nil
+            guard !Task.isCancelled, let self else { return }
+            landingJob = nil
+            answerQuit(landingIsSafe)
         }
     }
 
@@ -376,7 +398,7 @@ extension AnnotateApp {
         guard review != nil else { return }
         if landing != nil {
             review = nil
-            showLanding()
+            showLanding(focus: true)
         } else {
             resume()
         }
@@ -471,6 +493,7 @@ extension AnnotateApp {
                 if self.transformFailure == nil {
                     self.copyReview()
                 } else {
+                    self.answerQuit(false)
                     self.review?.showMessage(nil)
                     self.updateSession()
                 }
@@ -512,54 +535,90 @@ extension AnnotateApp {
     }
 
     func decideQuit(reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
-        if landing != nil, let job = landingJob {
-            Task { [weak self] in
-                await job.value
-                guard let self else { return reply(true) }
-                if !landingIsSafe { showLanding() }
-                reply(landingIsSafe)
-            }
+        guard quitReply == nil else { return .terminateCancel }
+        if landingJob != nil {
+            quitReply = reply
             return .terminateLater
         }
-        guard let session, landing == nil, session.phase != .closed, hasWork else {
-            if landing != nil, !landingIsSafe {
-                showLanding()
-                return .terminateCancel
-            }
-            return .terminateNow
+        if landing != nil {
+            if landingIsSafe { return .terminateNow }
+            showLanding(focus: true)
+            return .terminateCancel
         }
+        guard let session, session.phase != .closed, hasWork else { return .terminateNow }
+        let choice = askQuit(about: session)
+        guard choice != .cancel else { return .terminateCancel }
+        if landing != nil || landingJob != nil { return decideQuit(reply: reply) }
+        if choice == .keep {
+            quitReply = reply
+            keepForQuit(session)
+            return .terminateLater
+        }
+        if pendingCopy == nil {
+            if session.phase == .review { copyReview() } else { finish() }
+        }
+        guard landingJob != nil || pendingCopy != nil else { return .terminateCancel }
+        quitReply = reply
+        return .terminateLater
+    }
+
+    private func askQuit(about session: CaptureSession) -> QuitChoice {
+        if let sheet = dock.attachedSheet { dock.endSheet(sheet) }
+        let wasRecording = session.phase == .recording
+        if wasRecording { togglePause() }
+        let hidden = [overlay?.panel, dock].compactMap { $0 }.filter(\.isVisible)
+        askingQuit = true
+        for panel in hidden { panel.orderOut(nil) }
+        dim?.hide()
         let shots = session.screenshotCount
         var kept = shots == 1 ? "1 screenshot" : "\(shots) screenshots"
         if voice != nil { kept += " and the voice take" }
-        switch environment.askQuit("Annotate is recording.", "Quitting now keeps \(kept) in History without copying them.") {
-        case .cancel:
-            return .terminateCancel
-        case .finish:
-            quitReply = reply
-            finish()
-            return quitReply == nil ? .terminateCancel : .terminateLater
-        case .keep:
-            if session.phase == .recording { togglePause() }
-            Task { [weak self] in
-                guard let self else { return }
-                let export = (try? session.markedExport()) ?? session.export
-                do {
-                    let movie = video?.clipsAvailable == true ? try await composeMovie() : nil
-                    try await environment.archive.save(finishedSession(CaptureExport(text: "", images: export.images), movie: movie))
-                    reply(true)
-                } catch {
-                    reply(false)
-                    sessionEvent = Notice(text: "Couldn’t keep the session in History.", detail: error.localizedDescription,
-                                          kind: .alert, actions: [
-                                              NoticeAction(title: "OK") { [weak self] in
-                                                  self?.sessionEvent = nil
-                                                  self?.updateSession()
-                                              },
-                                          ])
-                    updateSession()
-                }
+        let choice = environment.askQuit("Annotate is recording.", "Quitting now keeps \(kept) in History without copying them.")
+        askingQuit = false
+        if session.phase != .review { for panel in hidden where panel !== dock { panel.orderFrontRegardless() } }
+        if hidden.contains(dock) { presentDock(dock, true) }
+        if choice == .cancel, wasRecording, session.phase == .paused { togglePause() }
+        updateDim()
+        return choice
+    }
+
+    private func keepForQuit(_ session: CaptureSession) {
+        pendingCopy?.cancel()
+        pendingCopy = nil
+        keepingForQuit = true
+        updateSession()
+        Task { [weak self] in
+            guard let self else { return }
+            await voice?.collected()
+            guard self.session === session else { return }
+            updateSession()
+            do {
+                let export = session.phase == .review ? session.export : try session.markedExport()
+                var finished = finishedSession(export)
+                if video?.clipsAvailable == true { finished.video = try await composeMovie() }
+                try await environment.archive.save(finished)
+                answerQuit(true)
+            } catch {
+                keepingForQuit = false
+                answerQuit(false)
+                quitKeepFailed(error.localizedDescription)
             }
-            return .terminateLater
         }
+    }
+
+    private func quitKeepFailed(_ reason: String) {
+        let text = "Couldn’t keep the session in History."
+        if let review {
+            review.showMessage("\(text) \(reason)")
+            place(review.view)
+            return
+        }
+        sessionEvent = Notice(text: text, detail: reason, kind: .alert, actions: [
+            NoticeAction(title: "OK") { [weak self] in
+                self?.sessionEvent = nil
+                self?.updateSession()
+            },
+        ])
+        updateSession()
     }
 }

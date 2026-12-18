@@ -13,12 +13,12 @@ extension AnnotateApp {
             ("provider errors", JourneyCheck.providerErrors), ("finish errors", JourneyCheck.finishErrors),
             ("refused key", JourneyCheck.refusedKey), ("toolbar", JourneyCheck.toolbar),
             ("level meter", JourneyCheck.levelMeter), ("picker keys", JourneyCheck.pickerKeys),
-        ]
+        ] + JourneyCheck.quitChecks + JourneyCheck.focusChecks + JourneyCheck.videoChecks
         for (name, check) in checks {
             do { try await check() } catch { failures.append("\(name): \(error.localizedDescription)") }
         }
         if !failures.isEmpty { throw VoiceFailure(message: failures.joined(separator: "\n")) }
-        print("Paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter and picker keys passed")
+        print("Paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, picker keys, quitting, focus, permission and video timeline passed")
     }
 }
 
@@ -309,10 +309,16 @@ enum JourneyCheck {
                                              context: nil, characters: " ", charactersIgnoringModifiers: " ",
                                              isARepeat: false, keyCode: UInt16(kVK_Space))
         else { throw VoiceFailure(message: "Could not make Space events") }
+        rig.spaceIsDown = true
         try VoiceCheck.expect(app.key(space) && session.borrowing && session.tool == .pen,
                               "Holding Space must pass clicks through and keep the pen armed")
         try VoiceCheck.expect(app.keyUp(release) && !session.borrowing && session.tool == .pen,
                               "Releasing Space must return to the pen")
+        _ = app.key(space)
+        try await Task.sleep(for: .milliseconds(150))
+        try VoiceCheck.expect(session.borrowing, "A held Space must keep passing clicks through")
+        rig.spaceIsDown = false
+        try await VoiceCheck.waitUntil("Space released over another app returns to the pen", seconds: 1) { !session.borrowing }
         app.handle(.pause)
         try VoiceCheck.expect(app.statusLabel == "Paused", "The menu bar must say Paused while paused")
         app.handle(.pause)

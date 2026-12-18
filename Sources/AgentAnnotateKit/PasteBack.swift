@@ -60,6 +60,7 @@ enum LivePaste {
         alert.addButton(withTitle: "Finish and Copy")
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
         switch alert.runModal() {
         case .alertFirstButtonReturn: return .finish
         case .alertSecondButtonReturn: return .keep

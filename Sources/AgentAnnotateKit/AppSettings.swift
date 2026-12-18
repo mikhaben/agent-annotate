@@ -5,7 +5,10 @@ extension AnnotateApp {
 
     @objc func openSettings() { showSettings() }
 
+    @objc func openHistory() { showHistory() }
+
     func showSettings(_ section: SettingsSection? = nil) {
+        if session?.phase == .recording { togglePause() }
         let settings = settings ?? SettingsWindow(app: self)
         if self.settings == nil {
             settings.closed = { [weak self] in
@@ -203,6 +206,9 @@ extension AnnotateApp {
         show.target = self
         menu.addItem(show)
         openItem = show
+        let history = NSMenuItem(title: "History…", action: #selector(openHistory), keyEquivalent: "")
+        history.target = self
+        menu.addItem(history)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)

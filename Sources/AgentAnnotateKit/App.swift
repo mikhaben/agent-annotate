@@ -36,11 +36,15 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var video: SilentVideo?
     var prepare: Task<Void, Never>?
     var videoJob: Task<Void, Never>?
+    var videoFollow: Task<Void, Never>?
+    var finishClock: UInt64?
     var watchWindow: Task<Void, Never>?
     var videoExport: Task<Void, Never>?
     var videoExportMessage: String?
     var termination: DispatchSourceSignal?
     var permissionRequested = false
+    var listingWindows = false
+    var startWhenListed = false
     var reportedIssue: String?
     let environment: AppEnvironment
     var wantsVoice: Bool
@@ -68,7 +72,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var stretchStart: ContinuousClock.Instant?
     var ticker: Task<Void, Never>?
     var spaceHeld = false
+    var spaceWatch: Task<Void, Never>?
     var quitReply: ((Bool) -> Void)?
+    var askingQuit = false
+    var keepingForQuit = false
     var showViewer: (_ screenshots: [Data], _ index: Int) -> Void = { _, _ in }
     var showHistory: () -> Void = {}
     lazy var history = makeHistory()
@@ -185,6 +192,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
             quit()
             return true
         }
+        if keepingForQuit { return true }
         if landing != nil, review == nil {
             if bare, code == UInt16(kVK_Escape) {
                 dismissLanding()
@@ -196,8 +204,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         if session.phase == .review { return reviewKey(event, bare: bare) }
         if bare, event.keyCode == UInt16(kVK_Space), session.phase == .recording {
             if !event.isARepeat {
-                spaceHeld = true
-                session.borrow(true)
+                borrowPointer()
             }
             return true
         }
@@ -229,9 +236,23 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func borrowPointer() {
+        spaceHeld = true
+        session?.borrow(true)
+        spaceWatch?.cancel()
+        spaceWatch = Task { [weak self] in
+            repeat {
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+            } while self?.environment.spaceIsDown() == true
+            self?.endBorrowedPointer()
+        }
+    }
+
     func endBorrowedPointer() {
         guard spaceHeld else { return }
         spaceHeld = false
+        spaceWatch?.cancel()
+        spaceWatch = nil
         session?.borrow(false)
     }
 
@@ -280,12 +301,18 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         cleared = nil
         sessionEvent = nil
         finishFailed = false
+        finishClock = nil
+        keepingForQuit = false
         spaceHeld = false
+        spaceWatch?.cancel()
+        spaceWatch = nil
         ticker?.cancel()
         ticker = nil
         recordedSeconds = .zero
         stretchStart = nil
         watchWindow?.cancel()
+        videoFollow?.cancel()
+        videoFollow = nil
         pauseVideo()
         videoExport?.cancel()
         videoExport = nil
@@ -313,9 +340,12 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         opening = false
         pickerBusy = false
         pickerNeedsSelection = false
+        listingWindows = false
+        startWhenListed = false
         reportedIssue = nil
         openedByLink = false
         updateStatusItem()
+        answerQuit(true)
     }
 
     func monitorTermination() {

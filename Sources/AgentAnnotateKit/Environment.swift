@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Carbon.HIToolbox
 
 @MainActor
 struct AppEnvironment {
@@ -11,6 +12,8 @@ struct AppEnvironment {
     var defaults: UserDefaults
     var presentWindow: (NSWindow) -> Void
     var screenAccess: () -> Bool
+    var requestScreenAccess: () -> Bool
+    var spaceIsDown: () -> Bool
     var microphoneDenied: () -> Bool
     var openURL: (URL) -> Void
     var accessibilityTrusted: () -> Bool
@@ -40,6 +43,8 @@ struct AppEnvironment {
                 window.makeKeyAndOrderFront(nil)
             },
             screenAccess: { CGPreflightScreenCaptureAccess() },
+            requestScreenAccess: { CGRequestScreenCaptureAccess() },
+            spaceIsDown: { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Space)) },
             microphoneDenied: { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) },
             openURL: { NSWorkspace.shared.open($0) },
             accessibilityTrusted: { AXIsProcessTrusted() },

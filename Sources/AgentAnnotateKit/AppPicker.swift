@@ -17,7 +17,7 @@ extension AnnotateApp {
     func openPicker(byLink: Bool) {
         if landing != nil {
             guard landingIsSafe else {
-                showLanding()
+                showLanding(focus: true)
                 return
             }
             teardown()
@@ -100,6 +100,7 @@ extension AnnotateApp {
             return
         }
         prepare?.cancel()
+        listingWindows = true
         prepare = Task { [weak self] in
             guard let self else { return }
             do {
@@ -108,12 +109,18 @@ extension AnnotateApp {
                 received(windows)
             } catch is CancellationError {
             } catch {
-                if !Task.isCancelled, pickMode == .window, chosen == nil { fallBackToScreen() }
+                guard !Task.isCancelled else { return }
+                listingWindows = false
+                startWhenListed = false
+                if pickMode == .window, chosen == nil { fallBackToScreen() }
             }
         }
     }
 
     func received(_ windows: [WindowChoice]) {
+        let startsNow = startWhenListed
+        listingWindows = false
+        startWhenListed = false
         windowChoices = windows
         selectionView?.windows = windows
         guard pickMode == .window, chosen == nil else { return }
@@ -127,7 +134,9 @@ extension AnnotateApp {
                    lastUsed: false)
         } else {
             fallBackToScreen()
+            return
         }
+        if startsNow { startCapture() }
     }
 
     func fallBackToScreen() {
@@ -141,6 +150,7 @@ extension AnnotateApp {
         chosenLabel = label
         lastUsedShown = lastUsed
         pickerNeedsSelection = false
+        startWhenListed = false
         selectionView?.lastUsed = lastUsed
         selectionView?.show(target == nil ? nil : rect, mode: mode, label: label)
         updatePicker()
@@ -186,6 +196,7 @@ extension AnnotateApp {
                                         self.lastUsedShown = false
                                         self.selectionView?.lastUsed = false
                                         self.pickerNeedsSelection = false
+                                        self.startWhenListed = false
                                         self.updatePicker()
                                     })
         content.dims = dimsOutside
@@ -199,6 +210,8 @@ extension AnnotateApp {
         prepare?.cancel()
         prepare = nil
         pickerBusy = false
+        listingWindows = false
+        startWhenListed = false
         chosen = nil
         selectionView?.show(nil, mode: pickMode, label: nil)
     }
@@ -226,6 +239,10 @@ extension AnnotateApp {
     }
 
     func startCapture() {
+        if chosen == nil, pickMode == .window, listingWindows {
+            startWhenListed = true
+            return
+        }
         guard let chosen, !pickerBusy, requestPermission() else { return }
         pickerBusy = true
         updatePicker()
@@ -248,12 +265,32 @@ extension AnnotateApp {
 
     func requestPermission() -> Bool {
         if environment.screenAccess() { return true }
+        if !environment.defaults.bool(forKey: Self.screenAccessAskedKey) {
+            environment.defaults.set(true, forKey: Self.screenAccessAskedKey)
+            permissionRequested = true
+            return askForScreenAccess()
+        }
         if !permissionRequested {
             permissionRequested = true
-            if CGRequestScreenCaptureAccess() { return true }
+            if environment.requestScreenAccess() { return true }
         }
         alert(CaptureIssue.permission)
         return false
+    }
+
+    static let screenAccessAskedKey = "screenAccessAsked"
+
+    private func askForScreenAccess() -> Bool {
+        if let chosen { remember(chosen, mode: pickMode) }
+        selection?.orderOut(nil)
+        dock.orderOut(nil)
+        guard environment.requestScreenAccess() else {
+            teardown()
+            return false
+        }
+        selection?.orderFrontRegardless()
+        if let picker { place(picker.view, key: true) }
+        return true
     }
 
     func toggleVoice() {

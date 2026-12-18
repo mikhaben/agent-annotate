@@ -71,7 +71,7 @@ extension AnnotateApp {
                               && Array(saved.voice[1].samples.prefix(second.count)) == second
                               && saved.voice.allSatisfy { $0.sampleRate == VoiceAudio.sampleRate }
                               && saved.voice.map(\.timing) == voice?.takes.map(\.timing) && saved.voice[1].timing.firstSample != nil
-                              && saved.voiceProvider == "OpenAI" && saved.voiceModel == app.voiceChoice.model,
+                              && saved.voiceProvider == "openai" && saved.voiceModel == app.voiceChoice.model,
                               "History must receive each take's audio, transcript, timing and provider")
         try VoiceCheck.expect(saved.notesShots.count == 2 && saved.notesShots.map(\.captured) == session.notesShots.map(\.captured)
                               && saved.voice.map(\.screenshot) == [nil, 1] && saved.spokenNotes == "Spoken notes:\nFirst note.\nSecond note.",

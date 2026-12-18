@@ -342,7 +342,7 @@ extension AnnotateApp {
         let sound = try SilentVideo(temporaryRoot: root)
         _ = try await sound.writeFixtureClip("voiced.mov")
         let voiced = root.appending(path: "voiced-session.mov")
-        try await sound.save(to: voiced, soundtrack: speech(1, frequency: 220), sampleRate: VoiceAudio.sampleRate)
+        try await sound.save(to: voiced, voice: [VoiceStretch(start: 0, samples: speech(1, frequency: 220)[...])])
         let audio = try await AVURLAsset(url: voiced).loadTracks(withMediaType: .audio)
         try expect(!audio.isEmpty, "With Voice on, the voice must be the movie's soundtrack")
         sound.discard()
@@ -591,46 +591,6 @@ extension AnnotateApp {
 
     private static func expect(_ condition: Bool, _ message: String) throws {
         guard condition else { throw AppRegressionFailure.check(message) }
-    }
-}
-
-extension SilentVideo {
-    fileprivate func writeFixtureClip(_ name: String) async throws -> URL {
-        let url = directory.appending(path: name)
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let width = 32
-        let height = 32
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input)
-        var buffer: CVPixelBuffer?
-        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
-                == kCVReturnSuccess, let buffer, writer.canAdd(input) else {
-            throw AppRegressionFailure.check("Could not allocate a synthetic movie frame")
-        }
-        CVPixelBufferLockBaseAddress(buffer, [])
-        if let pixels = CVPixelBufferGetBaseAddress(buffer) {
-            memset(pixels, 0, CVPixelBufferGetDataSize(buffer))
-        }
-        CVPixelBufferUnlockBaseAddress(buffer, [])
-        writer.add(input)
-        guard writer.startWriting() else {
-            throw writer.error ?? AppRegressionFailure.check("Could not start writing the synthetic movie")
-        }
-        writer.startSession(atSourceTime: .zero)
-        guard adaptor.append(buffer, withPresentationTime: .zero) else {
-            writer.cancelWriting()
-            throw writer.error ?? AppRegressionFailure.check("Could not write the synthetic movie frame")
-        }
-        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 30))
-        input.markAsFinished()
-        await writer.finishWriting()
-        guard writer.status == .completed else {
-            throw writer.error ?? AppRegressionFailure.check("Could not finish the synthetic movie")
-        }
-        completed.append(url)
-        return url
     }
 }
 

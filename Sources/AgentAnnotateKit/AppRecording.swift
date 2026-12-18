@@ -69,6 +69,10 @@ extension AnnotateApp {
 
     func updateDim() {
         guard let session, let dim else { return }
+        guard !askingQuit else {
+            dim.hide()
+            return
+        }
         switch session.phase {
         case .recording:
             dim.show(around: session.frame, look: session.capturesPointer ? .armed : .idle, dims: dimsOutside)
@@ -82,7 +86,7 @@ extension AnnotateApp {
     var dockState: DockState {
         DockState(video: video != nil, videoSeconds: videoSeconds, voice: voice != nil && voice?.disabled != true,
                   level: voice?.level ?? 0, notice: dockNotice,
-                  busy: pendingCopy != nil || landingJob != nil)
+                  busy: pendingCopy != nil || landingJob != nil || keepingForQuit)
     }
 
     var videoSeconds: Int {
@@ -116,7 +120,7 @@ extension AnnotateApp {
                 NoticeAction(title: "Discard", style: .danger) { [weak self] in self?.teardown() },
             ])
         }
-        if landingJob != nil { return Notice(text: "Finishing…", kind: .busy) }
+        if landingJob != nil || keepingForQuit { return Notice(text: "Finishing…", kind: .busy) }
         if pendingCopy != nil { return Notice(text: notesOutcome == .running ? "Transforming…" : "Transcribing…", kind: .busy) }
         if finishFailed, let failure = voice?.takeFailure { return voiceFailureNotice(failure) }
         if let sessionEvent { return sessionEvent }
@@ -164,6 +168,7 @@ extension AnnotateApp {
         case .tool, .undo, .redo, .pause:
             if finishFailed {
                 finishFailed = false
+                finishClock = nil
                 updateSession()
             }
         case .viewer, .finish, .cancel: break
@@ -228,6 +233,7 @@ extension AnnotateApp {
             return
         }
         finishFailed = false
+        finishClock = nil
         askingDiscard = true
         updateSession()
     }
@@ -279,12 +285,23 @@ extension AnnotateApp {
         }
     }
 
+    var statusTitle: NSAttributedString? {
+        guard let label = statusLabel, label != "Paused" else { return nil }
+        let title = NSMutableAttributedString(string: " ●", attributes: [
+            .font: NSFont.systemFont(ofSize: 9), .foregroundColor: Theme.recording, .baselineOffset: 1.5,
+        ])
+        title.append(NSAttributedString(string: " " + label, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium),
+        ]))
+        return title
+    }
+
     func updateStatusItem() {
         guard let button = statusItem?.button else { return }
         let label = statusLabel
         button.image = label == "Paused" ? Glyph.pause.image(.black) : MenuBarIcon.image()
         button.image?.isTemplate = true
-        button.title = label == "Paused" || label == nil ? "" : " " + (label ?? "")
+        button.attributedTitle = statusTitle ?? NSAttributedString()
         button.imagePosition = .imageLeading
         statusItem?.length = label == nil || label == "Paused" ? NSStatusItem.squareLength : NSStatusItem.variableLength
     }
@@ -292,6 +309,9 @@ extension AnnotateApp {
     func startVideo() {
         guard let video, let session, session.phase == .recording else { return }
         videoJob?.cancel()
+        finishClock = nil
+        let opened = environment.services.captureClock()
+        let frame = session.frame
         let overlayWindow = overlay.map { CGWindowID($0.panel.windowNumber) }
         videoJob = Task { [weak self, weak session] in
             guard let self, let session else { return }
@@ -300,7 +320,8 @@ extension AnnotateApp {
                 let request = try await capture.resolve(session.target, including: overlayWindow)
                 try Task.checkCancellation()
                 guard session.phase == .recording else { return }
-                try await video.start(request)
+                try await video.start(request, at: opened)
+                if session.frame != frame { followVideo() }
                 updateSession()
             } catch is CancellationError {
             } catch {
@@ -312,7 +333,27 @@ extension AnnotateApp {
     func pauseVideo() {
         videoJob?.cancel()
         videoJob = nil
-        video?.pause()
+        video?.pause(at: finishClock ?? environment.services.captureClock())
+    }
+
+    func followVideo() {
+        guard let video, let session, session.phase == .recording, videoFollow == nil else { return }
+        let overlayWindow = overlay.map { CGWindowID($0.panel.windowNumber) }
+        let frame = session.frame
+        videoFollow = Task { [weak self, weak session] in
+            guard let self, let session else { return }
+            do {
+                try await video.follow(capture.resolve(session.target, including: overlayWindow))
+            } catch {
+                if !Task.isCancelled, session.phase == .recording {
+                    pauseVideo()
+                    startVideo()
+                }
+            }
+            guard !Task.isCancelled else { return }
+            videoFollow = nil
+            if session.frame != frame { followVideo() }
+        }
     }
 
     func drawingFrame(_ session: CaptureSession) throws -> CGRect {
@@ -347,6 +388,7 @@ extension AnnotateApp {
                             session.updateFrame(frame)
                             overlay?.update(session)
                             updateDim()
+                            followVideo()
                             if interrupted { alert(CaptureIssue.targetMoved) }
                         }
                     } catch {
@@ -414,6 +456,11 @@ extension AnnotateApp {
             anchor = available.first { $0.id == anchor?.id } ?? available.first
         }
         if session?.phase == .recording { togglePause() }
+        if dim != nil {
+            dim?.hide()
+            dim = DimPanel()
+            updateDim()
+        }
         if let session, session.phase != .closed, case let .display(id, _) = session.target,
            !available.contains(where: { $0.id == id }), let fallback = DisplayArea.fallback {
             moveSession(to: fallback)

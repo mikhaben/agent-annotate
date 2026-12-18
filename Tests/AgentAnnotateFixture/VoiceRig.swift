@@ -279,6 +279,10 @@ final class VoiceRig {
     let suite = "agent-annotate-fixture-\(UUID().uuidString)"
     var access = true
     var screenAccess = true
+    var screenRequests = 0
+    var spaceIsDown = false
+    var quitAsked: (() -> Void)?
+    var copying: (() -> Void)?
     var opened: [URL] = []
     let archive = RecordedArchive()
     var accessibility = false
@@ -426,6 +430,10 @@ final class VoiceRig {
             guard let self else { throw CancellationError() }
             return try await self.answer(request)
         }, services: services, defaults: defaults, presentWindow: { _ in }, screenAccess: { [unowned self] in screenAccess },
+           requestScreenAccess: { [unowned self] in
+               screenRequests += 1
+               return false
+           }, spaceIsDown: { [unowned self] in spaceIsDown },
            microphoneDenied: { [unowned self] in microphoneDenied }, openURL: { [unowned self] in opened.append($0) },
            accessibilityTrusted: { [unowned self] in accessibility }, frontmostApp: { [unowned self] in frontmost },
            pasteBack: { [unowned self] target in
@@ -433,15 +441,19 @@ final class VoiceRig {
                return pasteOutcome
            }, askQuit: { [unowned self] message, detail in
                quitQuestions.append(message + " " + detail)
+               quitAsked?()
                return quitChoice
            }, hotKeys: hotKeys, archive: store ?? archive,
            reveal: { [unowned self] in revealed += $0 })
-        return AnnotateApp(pasteboard: { [unowned self] in refusesClipboard ? refusingBoard : pasteboard },
+        return AnnotateApp(pasteboard: { [unowned self] in
+                               copying?()
+                               return refusesClipboard ? refusingBoard : pasteboard
+                           },
                            presentDock: presentDock, environment: environment)
     }
 
-    func session() throws -> CaptureSession {
-        let bounds = CGRect(x: 0, y: 0, width: 40, height: 40)
+    func session(at origin: CGPoint = .zero) throws -> CaptureSession {
+        let bounds = CGRect(origin: origin, size: CGSize(width: 40, height: 40))
         guard let context = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -451,7 +463,7 @@ final class VoiceRig {
             if holdingShots { await withCheckedContinuation { shotWaiters.append($0) } }
             shade += 0.3
             context.setFillColor(CGColor(gray: shade, alpha: 1))
-            context.fill(bounds)
+            context.fill(CGRect(origin: .zero, size: bounds.size))
             guard let image = context.makeImage() else { throw CaptureIssue.noImage }
             return CapturedFrame(image: image, frame: bounds, captured: clock)
         }

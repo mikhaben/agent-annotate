@@ -7,6 +7,7 @@ enum CaptureIssue: LocalizedError {
     case targetLost
     case targetMoved
     case ownWindows
+    case marksHidden
     case noImage
     case noVideo
 
@@ -20,6 +21,8 @@ enum CaptureIssue: LocalizedError {
             "The window moved or resized during the mark. Select the tool and try again."
         case .ownWindows:
             "Screen capture could not exclude the Annotate controls. Try again."
+        case .marksHidden:
+            "The video could not include the marks. Pause and resume to try again."
         case .noImage:
             "The selected target did not return an image."
         case .noVideo:
@@ -80,6 +83,12 @@ struct CaptureGeometry: Equatable {
                              width: source.width, height: source.height)
         return Self(frame: aligned, sourceRect: source, width: Int(right - left),
                     height: Int(bottom - top))
+    }
+
+    static func part(of window: CGRect, on displays: [DisplayArea]) -> (display: DisplayArea, region: CGRect)? {
+        displays.map { (display: $0, region: $0.frame.intersection(window)) }
+            .filter { !$0.region.isEmpty }
+            .max { $0.region.width * $0.region.height < $1.region.width * $1.region.height }
     }
 
     static func window(frame: CGRect, scale: CGFloat) throws -> Self {
@@ -164,7 +173,7 @@ struct NativeCapture {
     }
 
     func resolve(_ target: CaptureTarget, including overlay: CGWindowID? = nil) async throws -> CaptureRequest {
-        let catalog = try await shareableContent()
+        let catalog = try await shareableContent(showing: overlay)
         let filter: SCContentFilter
         let geometry: CaptureGeometry
         switch target {
@@ -192,11 +201,14 @@ struct NativeCapture {
                 $0.windowID == id && $0.isOnScreen && $0.owningApplication?.processID == owner
             }), let app = window.owningApplication, !isAnnotate(app) else { throw CaptureIssue.targetLost }
             let frame = appKitFrame(window.frame)
-            if let overlayWindow = catalog.windows.first(where: { $0.windowID == overlay }),
-               let screen = DisplayArea.available.first(where: { $0.frame.contains(frame) }),
-               let display = catalog.displays.first(where: { $0.displayID == screen.id }) {
-                filter = SCContentFilter(display: display, including: [window, overlayWindow])
-                geometry = try .display(frame: screen.frame, region: frame, scale: CGFloat(filter.pointPixelScale))
+            if overlay != nil {
+                guard let part = CaptureGeometry.part(of: frame, on: DisplayArea.available),
+                      let display = catalog.displays.first(where: { $0.displayID == part.display.id })
+                else { throw CaptureIssue.targetLost }
+                let overlayWindows = catalog.windows.filter { $0.windowID == overlay }
+                filter = SCContentFilter(display: display, including: [window] + overlayWindows)
+                geometry = try .display(frame: part.display.frame, region: part.region,
+                                        scale: CGFloat(filter.pointPixelScale))
             } else {
                 filter = SCContentFilter(desktopIndependentWindow: window)
                 geometry = try .window(frame: frame, scale: CGFloat(filter.pointPixelScale))
@@ -216,9 +228,14 @@ struct NativeCapture {
         return CaptureRequest(filter: filter, configuration: config, geometry: geometry)
     }
 
-    private func shareableContent() async throws -> SCShareableContent {
+    private func shareableContent(showing overlay: CGWindowID? = nil) async throws -> SCShareableContent {
         guard CGPreflightScreenCaptureAccess() else { throw CaptureIssue.permission }
-        return try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        for _ in 0..<5 {
+            let catalog = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            if overlay == nil || catalog.windows.contains(where: { $0.windowID == overlay }) { return catalog }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw CaptureIssue.marksHidden
     }
 
     private func isAnnotate(_ app: SCRunningApplication) -> Bool {
