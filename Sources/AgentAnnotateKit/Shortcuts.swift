@@ -145,6 +145,8 @@ enum Command: String, CaseIterable, Codable {
         }
     }
 
+    var hint: String? { self == .pointer ? "Or hold Space" : nil }
+
     var glyph: Glyph {
         switch self {
         case .open: .scan

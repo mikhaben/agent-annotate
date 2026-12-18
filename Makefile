@@ -65,6 +65,7 @@ swift-check: fixture-binary
 	./$(FIXTURE) --voice
 	./$(FIXTURE) --settings
 	./$(FIXTURE) --transformations
+	./$(FIXTURE) --journey
 	./$(FIXTURE) --shortcuts
 
 fixture: fixture-binary

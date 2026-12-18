@@ -132,7 +132,6 @@ final class ShortcutRow {
     let remove: TileButton
     let reassign: TileButton
     private let hint = text("Del disables · Esc cancels", size: 12, color: Theme.inkFaint)
-    private let actions = NSView()
 
     init(_ command: Command) {
         self.command = command
@@ -143,23 +142,12 @@ final class ShortcutRow {
         reassign.refusesFocus = true
         reset.toolTip = "Reset to default"
         remove.toolTip = "Disable"
-        actions.translatesAutoresizingMaskIntoConstraints = false
-        actions.alphaValue = 0.6
-        actions.addSubview(reset)
-        actions.addSubview(remove)
-        NSLayoutConstraint.activate([
-            actions.widthAnchor.constraint(equalToConstant: 60),
-            actions.heightAnchor.constraint(equalToConstant: 30),
-            reset.leadingAnchor.constraint(equalTo: actions.leadingAnchor),
-            reset.centerYAnchor.constraint(equalTo: actions.centerYAnchor),
-            remove.trailingAnchor.constraint(equalTo: actions.trailingAnchor),
-            remove.centerYAnchor.constraint(equalTo: actions.centerYAnchor),
-        ])
-        view = SettingsRow(glyph: command.glyph, title: command.name, detail: "macOS could not register this shortcut.",
-                           trailing: [hint, reassign, field, actions],
+        reset.alphaValue = 0.6
+        remove.alphaValue = 0.6
+        view = SettingsRow(glyph: command.glyph, title: command.name, detail: command.hint ?? Self.failure,
+                           trailing: [hint, reassign, reset, field, remove],
                            padding: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 10))
         view.content.spacing = 8
-        view.detailLabel?.textColor = Theme.attentionInk
         view.identifier = NSUserInterfaceItemIdentifier("shortcut \(command.rawValue)")
         reset.onPress = { [weak self] in self?.page?.reset(command) }
         remove.onPress = { [weak self] in self?.page?.remove(command) }
@@ -172,11 +160,14 @@ final class ShortcutRow {
         let active = recording != nil
         hint.isHidden = !active || recording?.taken != nil
         reassign.isHidden = recording?.taken == nil
-        actions.isHidden = active
-        reset.isHidden = !changed
-        remove.isHidden = combo == nil
-        view.detailLabel?.isHidden = !failed
+        reset.isHidden = active || !changed
+        remove.isHidden = active || combo == nil
+        view.detailLabel?.stringValue = failed ? Self.failure : command.hint ?? ""
+        view.detailLabel?.textColor = failed ? Theme.attentionInk : Theme.inkFaint
+        view.detailLabel?.isHidden = !failed && command.hint == nil
     }
+
+    private static let failure = "macOS could not register this shortcut."
 }
 
 @MainActor
@@ -193,10 +184,9 @@ final class ShortcutsPage: SettingsPage {
         self.restore = restore
         let rows = Command.allCases.map { ShortcutRow($0) }
         self.rows = rows
-        view = page("Shortcuts", trailing: restore, [
-            group("Capture", rows.filter { $0.command == .open }.map(\.view)),
-            group("Toolbar", rows.filter { $0.command != .open }.map(\.view)),
-        ])
+        view = page("Shortcuts", trailing: restore, Command.groups.map { title, commands in
+            group(title, rows.filter { commands.contains($0.command) }.map(\.view))
+        })
         for row in rows { row.page = self }
         restore.onPress = { [weak self] in self?.restoreDefaults() }
     }

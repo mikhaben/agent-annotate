@@ -261,7 +261,7 @@ extension AnnotateApp {
         if landing.silence { details.append("No speech was heard in this take.") }
         if landing.needsAccessibility { details.append("Paste back needs Accessibility.") }
         if let problem = landing.pasteProblem { details.append(problem) }
-        if landing.clipboardFailed, landing.archiveError == nil { details.append("The session is saved in History.") }
+        if landing.clipboardFailed, landing.archiveError == nil, !landing.saving { details.append("The session is saved in History.") }
         if let error = landing.movieError { details.append(error) }
         if let error = landing.archiveError { details.append("Not saved to History: \(error)") }
         if landing.slowSave { details.append("Saving to History…") }
@@ -539,20 +539,24 @@ extension AnnotateApp {
             finish()
             return quitReply == nil ? .terminateCancel : .terminateLater
         case .keep:
-            holdVoice()
-            stopStretch()
-            pauseVideo()
+            if session.phase == .recording { togglePause() }
             Task { [weak self] in
                 guard let self else { return }
-                let movie = video?.clipsAvailable == true ? try? await composeMovie() : nil
                 let export = (try? session.markedExport()) ?? session.export
                 do {
+                    let movie = video?.clipsAvailable == true ? try await composeMovie() : nil
                     try await environment.archive.save(finishedSession(CaptureExport(text: "", images: export.images), movie: movie))
                     reply(true)
                 } catch {
                     reply(false)
-                    releaseVoice()
-                    alert("Couldn’t keep the session in History: \(error.localizedDescription)")
+                    sessionEvent = Notice(text: "Couldn’t keep the session in History.", detail: error.localizedDescription,
+                                          kind: .alert, actions: [
+                                              NoticeAction(title: "OK") { [weak self] in
+                                                  self?.sessionEvent = nil
+                                                  self?.updateSession()
+                                              },
+                                          ])
+                    updateSession()
                 }
             }
             return .terminateLater

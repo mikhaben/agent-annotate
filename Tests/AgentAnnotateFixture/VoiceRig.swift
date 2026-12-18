@@ -155,6 +155,7 @@ final class TranscriptScript: Sendable {
         case text(String)
         case words([WordTiming])
         case failure(String)
+        case engine(EngineFailure)
     }
 
     private struct State {
@@ -220,6 +221,8 @@ struct ScriptedTranscriber: STTEngine {
                 case let .failure(message):
                     continuation.finish(throwing: EngineFailure(module: .stt, kind: .recoverable, code: "stt-auth",
                                                                 message: message))
+                case let .engine(failure):
+                    continuation.finish(throwing: failure)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -284,6 +287,8 @@ final class VoiceRig {
     var pastes: [PasteTarget] = []
     var quitChoice = QuitChoice.cancel
     var quitQuestions: [String] = []
+    var refusesClipboard = false
+    let refusingBoard = RefusingPasteboard.withUniqueName()
     var holdingAccess = false
     var accessRequests = 0
     var inputs = 0
@@ -323,6 +328,7 @@ final class VoiceRig {
     func finish() {
         defaults.removePersistentDomain(forName: suite)
         pasteboard.releaseGlobally()
+        refusingBoard.releaseGlobally()
     }
 
     func grantAccess() {
@@ -427,8 +433,8 @@ final class VoiceRig {
                quitQuestions.append(message + " " + detail)
                return quitChoice
            }, hotKeys: hotKeys, archive: archive)
-        let board = pasteboard
-        return AnnotateApp(pasteboard: { board }, presentDock: presentDock, environment: environment)
+        return AnnotateApp(pasteboard: { [unowned self] in refusesClipboard ? refusingBoard : pasteboard },
+                           presentDock: presentDock, environment: environment)
     }
 
     func session() throws -> CaptureSession {
@@ -529,10 +535,24 @@ final class RecordedArchive: SessionArchive {
     var saved: [FinishedSession] = []
     var refusal: String?
     var inspect: ((FinishedSession) throws -> Void)?
+    var holding = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func release() {
+        holding = false
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting { waiter.resume() }
+    }
 
     func save(_ session: FinishedSession) async throws {
+        if holding { await withCheckedContinuation { waiters.append($0) } }
         if let refusal { throw VoiceFailure(message: refusal) }
         try inspect?(session)
         saved.append(session)
     }
+}
+
+final class RefusingPasteboard: NSPasteboard {
+    override func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool { false }
 }

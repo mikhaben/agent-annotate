@@ -96,6 +96,17 @@ extension AnnotateApp {
         page = try ShortcutCheck.page(app)
         try VoiceCheck.expect(!(try ShortcutCheck.row(page, .open).reset.isHidden) && page.restore.isEnabled,
                               "A changed row offers reset")
+        page.view.layoutSubtreeIfNeeded()
+        for command in Command.allCases {
+            let row = try ShortcutCheck.row(page, command)
+            let gap = row.remove.frame.minX - row.field.frame.maxX
+            try VoiceCheck.expect(row.reset.isHidden == (command != .open) && !row.remove.isHidden && gap >= 0 && gap <= 9,
+                                  "\(command.name) must offer reset only when changed, with × next to the key, gap \(gap)")
+        }
+        try VoiceCheck.expect(["Capture", "Tools", "Edit", "Session"].allSatisfy { SettingsCheck.shows($0, in: page.view) },
+                              "Shortcuts must group rows as Capture, Tools, Edit and Session")
+        try VoiceCheck.expect(SettingsCheck.shows("Or hold Space", in: try ShortcutCheck.row(page, .pointer).view),
+                              "Use the app must say it also works by holding Space")
 
         page.start(.pen)
         page.record(try ShortcutCheck.event(0, "a"))
