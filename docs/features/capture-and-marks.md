@@ -4,7 +4,9 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Sub-features
 
-- `pick` chooses Screen, Window or Region, Screenshots or Video, and Voice in the picker, preselects the last used target, dims outside it, and starts recording. Return pressed while the window list loads starts once the remembered window is found. The first Start without Screen Recording permission closes the picker and leaves only the macOS prompt.
+- `pick` dims every display and starts recording with one action. In Window, the window under the pointer is lit, outlined and named, and a click starts. In Region, a drag shows its size beside the pointer and releasing it starts; a drag under 4 points in either direction selects nothing. In Screen, the display under the pointer is lit and a click starts. Return starts whatever is lit.
+- `last used` lights the target of the last capture, marked `Last used`, when the picker opens in that mode, until the pointer moves 4 points. A window is found again by its number and app, else by its app. The mode, Screenshots or Video, and Voice are remembered across launches.
+- `pick outcomes` cover a window that closed before the click (the bar names it and the next window lights up), a display change (the drag is dropped and the overlay covers the new layout) and missing Screen Recording permission (the first start closes the picker and leaves only the macOS prompt).
 - `draw` arms a tool that stays armed after each gesture and screenshots the target. `Use the app`, or holding Space, passes clicks through to the app underneath until Space is released, even over another app.
 - `history` covers undo, redo and the eraser across screenshots. The eraser removes the marks a drag crosses; `Clear marks on this screen` clears the rest with an Undo notice.
 - `pause` stops taking gestures, video and audio until Resume recording; the menu bar item says Paused. Opening Settings or History pauses too.
@@ -13,31 +15,36 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## How a user gets there
 
-- **⇧⌘A** by default, the Annotate menu bar item, launching or reopening the app, or the [capture link](capture-link.md), all open the picker. A second ⇧⌘A while the picker is open does nothing.
-- Picker tabs `Screen`, `Window`, `Region`, the `Screenshots` and `Video` segments, `Voice`, then `Start` or Return. Esc or `Cancel` closes the picker.
+- **⇧⌘A** by default, `Annotate…` in the menu bar menu, launching or reopening the app, or the [capture link](capture-link.md), all open the picker in the last mode. A second ⇧⌘A while the picker is open does nothing.
+- `Select a window` and `Select a region` open it in that mode, or switch it when it is open. `Capture the screen` starts at once on the display under the pointer and leaves the picker's mode and last target alone. All three are in the menu bar menu and can get a [shortcut](shortcuts.md). While a capture runs they do nothing.
+- The bar at the bottom of the display with the pointer holds `Window`, `Region`, `Screen`, then `Screenshots` and `Video`, then `Voice` when a provider key is saved, then `Cancel`. It fades out during a drag. Space or Tab steps through the modes. During a drag, holding Space moves the region and Shift makes it square. Esc drops a drag first, then closes the picker.
 - Recording toolbar buttons by accessibility label: `Captures`, `Use the app`, the tool names, `Eraser`, `Undo`, `Redo`, `Pause` and `Resume recording`, `Cancel`, `Finish`. Tooltips name each shortcut, such as `Pen · P`.
 - With the recording dock focused, keys **V**, **P**, **A**, **B**, **N**, **L**, **E** arm Use the app, pen, arrow, rectangle, pin, laser (video only) and eraser; **⌘Z** and **⇧⌘Z** undo and redo; **⇧⌘P** pauses; Space held passes clicks through; Esc cancels. These are defaults that [Shortcuts](shortcuts.md) can change or remove.
 
 ## Where it lives
 
-- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [restoreLastTarget](../../Sources/AgentAnnotateKit/AppPicker.swift#L68) and [startCapture](../../Sources/AgentAnnotateKit/AppPicker.swift#L241): picker flow, the remembered target and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L178) routes keys through the current [Shortcuts](shortcuts.md).
-- [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L38) and [SelectionView](../../Sources/AgentAnnotateKit/Picker.swift#L96): picker controls and the window and region selection overlay with its dimming.
+- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [captureScreen](../../Sources/AgentAnnotateKit/AppPicker.swift#L20), [lastPick](../../Sources/AgentAnnotateKit/AppPicker.swift#L111), [pickerKey](../../Sources/AgentAnnotateKit/AppPicker.swift#L186) and [start](../../Sources/AgentAnnotateKit/AppPicker.swift#L251): picker flow, the remembered target, the picker's keys and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L171) routes keys through the current [Shortcuts](shortcuts.md).
+- [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L50): the picker's bar.
+- [SelectionOverlay](../../Sources/AgentAnnotateKit/Selection.swift#L89), [RegionDrag](../../Sources/AgentAnnotateKit/Selection.swift#L34) and [SelectionView](../../Sources/AgentAnnotateKit/Selection.swift#L313): what is lit, the drag's geometry and the mouse events of one display.
+- [SpotlightView](../../Sources/AgentAnnotateKit/Spotlight.swift#L89) and [SpotlightPane](../../Sources/AgentAnnotateKit/Spotlight.swift#L262): the dim, hole, ring and labels of one display as Core Animation layers in its own panel. [OverlayMotion](../../Sources/AgentAnnotateKit/Spotlight.swift#L5) holds every duration and the Reduce Motion rule.
 - [RecordingDock](../../Sources/AgentAnnotateKit/RecordingDock.swift#L110): the recording toolbar, the captures stack and the microphone level.
-- [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L119) and [DimPanel](../../Sources/AgentAnnotateKit/Overlay.swift#L184): the drawing surface and the dim outside the target.
+- [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L119) and [DimPanel](../../Sources/AgentAnnotateKit/Spotlight.swift#L293): the drawing surface and the dim outside the target, which takes over the picker's panels when a capture starts.
 - [CaptureSession](../../Sources/AgentAnnotateKit/Session.swift#L4): gestures, the armed tool, scenes (one screenshot per scene), pause and the export order.
-- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L116), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L411) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L453): the notice above the toolbar, a closed window and a display change.
+- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L118), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L413) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L455): the notice above the toolbar, a closed window and a display change.
 - [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L537): quitting while recording or while History saves.
-- [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L114): ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
+- [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L132): the on-screen window list, ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
 - [History](../../src/lib.rs#L130) in the Rust core: marks per scene with undo, redo and trail erase, reached from Swift through [Marks](../../Sources/AgentAnnotateKit/Marks.swift#L45).
 
 ## How to prove it
 
 Preconditions: `make check` builds; the fixture uses synthetic frames, never the screen.
 
-- **Geometry and gestures.** `./build/AgentAnnotateFixture --check` maps a Retina region, draws on two scenes with a tool that stays armed, passes clicks through with Use the app, erases a trail, clears the screen, undoes, redoes and pauses through the real session, overlay and dock. It also drags a region across the edge between two synthetic displays, a click without a drag and a one-point region. It prints `Swift geometry, gesture, history, review, pause and cancellation checks passed`.
+- **Geometry and gestures.** `./build/AgentAnnotateFixture --check` maps a Retina region, draws on two scenes with a tool that stays armed, passes clicks through with Use the app, erases a trail, clears the screen, undoes, redoes and pauses through the real session, overlay and dock. It prints `Swift geometry, gesture, history, review, pause and cancellation checks passed`.
+- **Picker.** `--select` sends mouse events and keys to the real overlay on two synthetic displays: overlapping windows, a window across two displays, drags over a display edge, small drags, Space, Shift and Esc, `Last used`, the crosshair, keyboard focus, 200 drag steps without a redraw and Reduce Motion. Through the app it starts each mode, reopens it after a relaunch on the same defaults, closes a window before the click, changes displays during a drag, refuses permission, fades and moves the bar, presses the four global shortcuts, and checks that recording keeps the overlay's panels. It prints `Window, region and screen selection, … passed`.
+- **Picker renders.** `make fixture OUT=build/fixture` writes `overlay-*.png`: each mode, a drag, `Last used` and the moment after the start.
 - **Last gesture.** `--last-gesture` presses Return during a drag and expects both marks in the copy.
-- **Regressions.** `--review-regressions` covers a display change clearing a Region selection, Esc asking before discarding work, an earlier scene staying off the live overlay, Cancel with video and the eraser trail.
-- **Outcomes.** `--journey` covers the window closing, the display being unplugged, quit while recording, from review, with a live take and while a result lands, the pause and hidden overlay behind the quit question, Settings pausing, the first permission request, Return before the window list, a rebuilt dim after a display change, Space passing clicks through, Laser only in video, the menu bar label, the microphone level and the picker keys and last target.
+- **Regressions.** `--review-regressions` covers Esc asking before discarding work, an earlier scene staying off the live overlay, Cancel with video and the eraser trail.
+- **Outcomes.** `--journey` covers the window closing, the display being unplugged, quit while recording, from review, with a live take and while a result lands, the pause and hidden overlay behind the quit question, Settings pausing, a rebuilt dim after a display change, Space passing clicks through, Laser only in video, the menu bar label and the microphone level.
 - **Rust history.** `cargo test --locked` covers scene-preserving trail erase, rectangle hit testing and the eraser reaching both ends of a pin 100 badge.
 - **Live.** Owner only: grant Screen Recording, open the picker with its shortcut on each mode and draw with each tool. See [the testing guide](../../test/TESTING.md#owner-only-checks).
 
@@ -45,6 +52,8 @@ Automated: `make check` runs all of the above except the live step.
 
 ## Gotchas
 
+- The pen is armed as soon as a capture starts, so the second half of a double-click on a window or screen is ignored within the system's double-click time.
+- A non-activating panel can take the keyboard while another app stays active. The overlay panel under the pointer is the key window, because AppKit applies a view's crosshair only in the key window, and it gives the keyboard back before it fades out.
 - A tool stays armed after a gesture. Clicks reach the app underneath only with Use the app or while Space is held.
 - A screenshot is taken after mouse-up, asynchronously. Code that acts on the session after a gesture waits through `afterCurrentGesture`, not on mouse-up.
 - Erasing the last mark of a scene removes that screenshot from the export. Undo brings it back.
