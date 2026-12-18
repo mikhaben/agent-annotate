@@ -31,6 +31,7 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--voice` | [Voice notes](../docs/features/voice-notes.md) |
 | `--settings` | [Settings](../docs/features/settings.md): General, Links, provider keys; [Voice notes](../docs/features/voice-notes.md) provider and model |
 | `--transformations` | [Transformations](../docs/features/transformations.md) |
+| `--toolbar` | The recording toolbar: new screenshots and undo across them in [Capture and marks](../docs/features/capture-and-marks.md), mark layers and drag timings, Clear and the countdowns, fades, the [viewer](../docs/features/history.md) panel, and [Voice](../docs/features/voice-notes.md) switched while recording |
 | `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, picker keys, result focus, Settings pausing, the first permission request, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
 | `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
@@ -68,7 +69,10 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 - The app and menu bar icons in Finder, the Dock and the menu bar.
 - Opening `agent-annotate://capture` through LaunchServices with the app quit and while it runs.
 - Signing with the Apple Development identity.
-- The real microphone and its permission prompt, including denial.
+- The real microphone and its permission prompt, including denial, and the prompt that the toolbar's Voice button brings up mid-recording with nothing of Annotate's over it.
+- How motion looks: marks, the laser, the screenshot flash, notices, the toolbar and the preview growing out of its thumbnail, at 60 and 120 Hz or more, and again with Reduce Motion on.
+- Fading marks and the flash absent from real screenshots and from the video.
+- Closing the preview with a click in another app and in Annotate's own toolbar.
 - Editing keys in the signed app: ⌘V into a provider key field and the transformation dialog, ⌘Z in the dialog, and ⌘Z on the recording dock still undoing a mark.
 - Real provider keys: verification in `Settings → Providers` for each provider, a rejected key, and a real transcription request on each voice provider.
 - A real transformation request on each text provider.

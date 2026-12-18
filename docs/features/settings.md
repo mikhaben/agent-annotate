@@ -19,7 +19,7 @@
 ## Where it lives
 
 - [SettingsWindow](../../Sources/AgentAnnotateKit/SettingsWindow.swift#L74): the window, sidebar, remembered section and dialog host.
-- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L10) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L203): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L145) opens it on the display whose menu bar was clicked.
+- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L10) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L204): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L146) opens it on the display whose menu bar was clicked.
 - [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29), [PermissionRow](../../Sources/AgentAnnotateKit/SettingsPages.swift#L10) and [LinksPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L156).
 - [Provider](../../Sources/AgentAnnotateKit/Providers.swift#L14): the provider list, key accounts, masking, voice and text models, transcriber routes and verification.
 - [ProviderKeys](../../Sources/AgentAnnotateKit/ProviderKeys.swift#L4) and [ProvidersPage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L155): key states, verification, refusals, Remove, and the Providers section.

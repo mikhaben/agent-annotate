@@ -7,7 +7,7 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 - `finish` lands the result on Return or `Finish`: it waits for the last gesture, pending voice and running transformations, writes the clipboard, pastes back when set, shows the result notice and then saves the session to History.
 - `paste-back` copies and then pastes into the app that was in front when the picker opened, when **Settings → General → When finished** says so. Without Accessibility it copies and offers `Allow paste back`; if that app quit it says so. A capture opened by the [capture link](capture-link.md) only copies.
 - `result` is the notice that names what landed, such as `Copied 2 screenshots and notes`, with `Review` and `History`. It says `Couldn’t write to the clipboard.` with `Retry copy`, `Saving to History…` after a second, and `Not saved to History: …` with `Retry save`, plus `Save video…` while a video is not in History and `Discard` while closing would lose work. It takes the keyboard when the result was copied, not after a paste or on a refresh.
-- `review` previews the exact PNGs in capture order with thumbnails, `Remove screenshot` with Undo, `Capture screenshot`, the `Instructions` field, the spoken notes as lines whose numbers open their screenshot, `Discard`, `Resume` and `Copy`.
+- `review` previews the exact PNGs in capture order with thumbnails, `Remove screenshot` with Undo and a five-second countdown, `Capture screenshot`, the `Instructions` field, the spoken notes as lines whose numbers open their screenshot, `Discard`, `Resume` and `Copy`.
 - `output` is the Capture v1 text and pasteboard contract in the README's Public interface section. Frames above 2576 pixels on a side or 4784 tiles of 28 pixels are scaled down to fit, so a full Retina screen arrives at the size high-resolution-tier Claude models read without resizing.
 
 ## How a user gets there
@@ -19,13 +19,13 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 ## Where it lives
 
 - [AnnotateApp.finish](../../Sources/AgentAnnotateKit/AppFinish.swift#L44) and [land](../../Sources/AgentAnnotateKit/AppFinish.swift#L123): waiting, the clipboard write, paste back and the result.
-- [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L176): the History save after the clipboard, its slow notice and its failure.
+- [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L177): the History save after the clipboard, its slow notice and its failure.
 - [FinishedSession](../../Sources/AgentAnnotateKit/FinishedSession.swift#L3) and [SessionArchive](../../Sources/AgentAnnotateKit/FinishedSession.swift#L27): what History receives.
 - [LivePaste](../../Sources/AgentAnnotateKit/PasteBack.swift#L35): the Accessibility check and the ⌘V sent to the app you were in.
-- [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L407) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L473): entering review and copying from it.
+- [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L408) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L476): entering review and copying from it.
 - [ReviewDock](../../Sources/AgentAnnotateKit/Review.swift#L64): review controls, the instructions editor and the spoken notes area.
-- [InkDrawing.composite](../../Sources/AgentAnnotateKit/Marks.swift#L199) and [agentSize](../../Sources/AgentAnnotateKit/Marks.swift#L177): draw the marks and scale an oversized frame to the agent limits.
-- [CaptureExport.copy](../../Sources/AgentAnnotateKit/Marks.swift#L238): writes the text item and one PNG item per screenshot to the pasteboard it is given.
+- [InkDrawing.composite](../../Sources/AgentAnnotateKit/Marks.swift#L233) and [agentSize](../../Sources/AgentAnnotateKit/Marks.swift#L211): draw the marks and scale an oversized frame to the agent limits.
+- [CaptureExport.copy](../../Sources/AgentAnnotateKit/Marks.swift#L272): writes the text item and one PNG item per screenshot to the pasteboard it is given.
 
 ## How to prove it
 
