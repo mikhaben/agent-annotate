@@ -372,6 +372,7 @@ extension AnnotateApp {
         let review = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
         review.setVoice(notes: "Spoken notes:\nFix the header.\n[2] And the footer.", transcribing: false, failure: nil,
                         retry: false)
+        try await VoiceCheck.waitUntil("the review pictures load") { !review.isLoading }
         try place(review.view, in: frame, to: directory + "/dock-review.png")
         review.askDiscard("Discard 2 screenshots?") {}
         try place(review.view, in: frame, to: directory + "/dock-review-discard.png")

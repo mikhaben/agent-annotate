@@ -46,6 +46,7 @@ Automated: `make check`; `make fixture` for the offscreen render.
 
 - The result notice says Copied only after the pasteboard write succeeds, but that is not proof of the clipboard's content. The fixture reads the pasteboard back.
 - Finish and review open in a later turn when a screenshot's marks changed since its image was made. `CaptureSession.exportIsReady` says whether they can act at once.
+- Review decodes its preview and thumbnails off the main actor, so they can appear just after the dock. `ReviewDock.isLoading` says when they are all in.
 - When nothing would be copied (no screenshots, no instructions, no spoken words), Finish leaves the clipboard untouched and says `Nothing captured yet` or `No speech heard`.
 - A failed voice take stops Finish above the toolbar; a failed transformation opens review. See [voice notes](voice-notes.md) and [transformations](transformations.md).
 - The session closes only once History has it, or once nothing would be lost by closing. Quit waits for a landing in flight.

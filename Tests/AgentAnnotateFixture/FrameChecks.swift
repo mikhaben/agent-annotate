@@ -57,7 +57,10 @@ extension AnnotateApp {
                 for marks in [1, 30, 100] { try await stroke(display, frame, marks: marks, screenshots: 1) }
                 for screenshots in [10, 30] { try await stroke(display, frame, marks: 100, screenshots: screenshots) }
             }
-            if wanted("finish") { try await finish(display, frame) }
+            if wanted("finish") {
+                try await finish(display, frame)
+                try await openReview(display, frame)
+            }
             if wanted("eraser") { try await erase(display, frame) }
             if wanted("laser") { try await laser(display, frame) }
             if wanted("voice") { try await talk(display, frame) }
@@ -107,6 +110,23 @@ extension AnnotateApp {
                          blocking: max(finishing.totals.max() ?? 0, finishing.longestBetween))
         try FrameReport.limit("Main-thread work in Finish with 30 screenshots", finishing.longestWork, 100, "ms")
         try VoiceCheck.expect(shown == 30 && stage.rig.pasteboard.pasteboardItems?.count == 30, "Finish must copy the 30 screenshots")
+    }
+
+    private static func openReview(_ display: StageDisplay, _ frame: CGRect) async throws {
+        let stage = try FrameStage(display, frame: frame)
+        defer { stage.close() }
+        try await stage.take(screenshots: 30, marks: 1)
+        let meter = stage.meter()
+        let began = Meter.wall
+        meter.measure { stage.app.showReview() }
+        while stage.session.phase != .review { try await meter.idle(until: 0) }
+        meter.measure {}
+        while stage.app.review?.isLoading == true { try await meter.idle(until: 0) }
+        let shown = Meter.wall
+        meter.measure {}
+        FrameReport.show("\(display.name) opening review on 30 screenshots", milliseconds: shown - began,
+                         blocking: max(meter.totals.max() ?? 0, meter.longestBetween))
+        try FrameReport.limit("Main-thread work opening review on 30 screenshots", meter.longestWork, 200, "ms")
     }
 
     private static func draw(_ stage: FrameStage, _ meter: FrameMeter) async throws {

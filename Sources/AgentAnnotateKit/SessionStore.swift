@@ -388,24 +388,8 @@ final class SessionStore: SessionArchive {
         if let ready = readyThumbnail(session, index, maxPixels: maxPixels) { return ready }
         guard let url = session.screenshot(index) else { return nil }
         let key = thumbnailKey(session, index, maxPixels)
-        guard let image = await Self.shrink(url, maxPixels: maxPixels, budget: decoding) else { return nil }
+        guard let image = await ShownPicture.shrink(url, maxPixels: maxPixels, budget: decoding) else { return nil }
         thumbnails.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
-    }
-
-    @concurrent
-    private static func shrink(_ url: URL, maxPixels: Int, budget: PixelBudget) async -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = size[kCGImagePropertyPixelWidth] as? Int, let height = size[kCGImagePropertyPixelHeight] as? Int
-        else { return nil }
-        let lease = await budget.lease(width * height * 4)
-        defer { withExtendedLifetime(lease) {} }
-        guard !Task.isCancelled else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-        ] as CFDictionary)
     }
 }

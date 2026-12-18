@@ -1,7 +1,7 @@
 import AppKit
 
 final class ThumbnailButton: DockButton {
-    let thumbnail: NSImage?
+    var thumbnail: NSImage? { didSet { needsDisplay = true } }
     let number: Int
 
     init(number: Int, image: NSImage?, action: @escaping () -> Void) {
@@ -62,6 +62,8 @@ final class ThumbnailCross: HoverControl {
 
 @MainActor
 final class ReviewDock: NSObject, NSTextViewDelegate {
+    private static let thumbnailPixels = 352
+
     let view: DockSurface
     private let image = NSImageView()
     private let message = NSTextField(wrappingLabelWithString: "")
@@ -92,7 +94,11 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
     private let preview: NSView
     private weak var session: CaptureSession?
     private var shownImages: [Data] = []
-    private var thumbnails: [NSImage?] = []
+    private var thumbnails: [Data: NSImage] = [:]
+    private var shownPicture: Data?
+    private let decoding = PixelBudget()
+    private var loadingThumbnails: Task<Void, Never>?
+    private var loadingPicture: Task<Void, Never>?
     private(set) var imageIndex = 0
     private var removed: CaptureSession.RemovedCapture?
     private var confirmed: (() -> Void)?
@@ -287,7 +293,6 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         guard let session else { return }
         if shownImages != session.reviewImages {
             shownImages = session.reviewImages
-            thumbnails = shownImages.map { NSImage(data: $0) }
             imageIndex = min(imageIndex, max(0, shownImages.count - 1))
             rebuildStrip()
         }
@@ -301,9 +306,49 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
 
     private func rebuildStrip() {
         for view in strip.arrangedSubviews { view.removeFromSuperview() }
-        for (index, thumbnail) in thumbnails.enumerated() {
-            let button = ThumbnailButton(number: index + 1, image: thumbnail) { [weak self] in self?.show(index) }
+        thumbnails = thumbnails.filter { shownImages.contains($0.key) }
+        for (index, png) in shownImages.enumerated() {
+            let button = ThumbnailButton(number: index + 1, image: thumbnails[png]) { [weak self] in self?.show(index) }
             strip.addArrangedSubview(button)
+        }
+        loadThumbnails()
+    }
+
+    var isLoading: Bool { loadingThumbnails != nil || loadingPicture != nil }
+
+    private func loadThumbnails() {
+        loadingThumbnails?.cancel()
+        let images = shownImages
+        let budget = decoding
+        let pixels = Self.thumbnailPixels
+        loadingThumbnails = Task { [weak self] in
+            await withTaskGroup(of: (Int, CGImage?).self) { group in
+                for (index, png) in images.enumerated() where self?.thumbnails[png] == nil {
+                    group.addTask { (index, await ShownPicture.shrink(png, maxPixels: pixels, budget: budget)) }
+                }
+                for await (index, small) in group {
+                    guard !Task.isCancelled, let self, let small else { continue }
+                    let thumbnail = NSImage(cgImage: small, size: NSSize(width: small.width, height: small.height))
+                    self.thumbnails[images[index]] = thumbnail
+                    (self.strip.arrangedSubviews[index] as? ThumbnailButton)?.thumbnail = thumbnail
+                }
+            }
+            guard !Task.isCancelled else { return }
+            self?.loadingThumbnails = nil
+        }
+    }
+
+    private func showPicture() {
+        let png = shownImages.indices.contains(imageIndex) ? shownImages[imageIndex] : nil
+        guard png != shownPicture else { return }
+        shownPicture = png
+        loadingPicture?.cancel()
+        let space = (view.window?.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
+        loadingPicture = Task { [weak self] in
+            let picture = await ShownPicture.decode(png, for: space)
+            guard !Task.isCancelled, let self else { return }
+            image.image = picture.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+            loadingPicture = nil
         }
     }
 
@@ -373,7 +418,7 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
 
     private func updateNavigation() {
         let total = shownImages.count
-        image.image = shownImages.indices.contains(imageIndex) ? NSImage(data: shownImages[imageIndex]) : nil
+        showPicture()
         back.isEnabled = imageIndex > 0
         forward.isEnabled = imageIndex + 1 < total
         back.isHidden = total < 2

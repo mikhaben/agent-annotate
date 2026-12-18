@@ -51,7 +51,7 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 
 `./build/AgentAnnotateFixture --frames` drives the real overlay, dock, History and viewer with 120 mouse events a second and prints the main-thread time of each event together with the layout, drawing and Core Animation commit it causes. One group runs alone when named, such as `--frames pen`. Windows are never ordered in: `CATransaction.flush()` still draws their layers at the scale of the display their frame is on, so nothing appears. A display scale that no connected display has is skipped and named.
 
-- It fails over a limit: 10 MB held per screenshot, 100 ms of main-thread work for Finish or opening the viewer with 30 screenshots, 500 ms for opening 100 sessions, 60 views drawn per scroll step, 10 per viewer step, and any view drawn when History is focused with nothing changed. Time limits count processor time, so a busy machine does not trip them. Drawing with a tool has no limit.
+- It fails over a limit: 10 MB held per screenshot, 100 ms of main-thread work for Finish or opening the viewer with 30 screenshots, 200 ms for opening review on them, 500 ms for opening 100 sessions, 60 views drawn per scroll step, 10 per viewer step, and any view drawn when History is focused with nothing changed. Time limits count processor time, so a busy machine does not trip them. Drawing with a tool has no limit.
 - `make check` runs the `finish` and `history` groups.
 - `longest work between` is the longest stretch the main thread worked between two events, such as a screenshot landing.
 - `views drawn` counts `draw(_:)` calls of Annotate's views per event, and `overlay redrawn` the share of the drawing overlay they covered.

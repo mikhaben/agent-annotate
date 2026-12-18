@@ -225,21 +225,10 @@ final class SessionViewer {
         let shown = data(index)
         let space = (panel.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
         loading = Task { [weak self] in
-            let image = await Self.decode(shown, for: space)
+            let image = await ShownPicture.decode(shown, for: space)
             guard !Task.isCancelled, let self, isOpen else { return }
             picture.image = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
         }
-    }
-
-    @concurrent
-    private static func decode(_ png: Data?, for space: CGColorSpace?) async -> CGImage? {
-        guard let png, let image = try? InkDrawing.image(png),
-              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: space ?? CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                                          | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return context.makeImage()
     }
 
     func data(_ index: Int) -> Data? {
