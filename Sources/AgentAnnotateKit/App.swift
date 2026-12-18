@@ -15,6 +15,8 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var session: CaptureSession?
     var overlay: DrawingOverlay?
     var statusItem: NSStatusItem?
+    var statusMenu: NSMenu?
+    var statusMenuWait: (moves: any NSObjectProtocol, limit: Task<Void, Never>, open: () -> Void)?
     var openItem: NSMenuItem?
     var hotKeyRegistered = false
     var hotKeyFailed = false

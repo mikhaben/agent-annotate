@@ -19,7 +19,7 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Where it lives
 
-- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/App.swift#L109) and [startCapture](../../Sources/AgentAnnotateKit/App.swift#L205): picker flow and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L706) routes keys through the current [Shortcuts](shortcuts.md).
+- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/App.swift#L112) and [startCapture](../../Sources/AgentAnnotateKit/App.swift#L208): picker flow and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L715) routes keys through the current [Shortcuts](shortcuts.md).
 - [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L6) and [SelectionView](../../Sources/AgentAnnotateKit/Picker.swift#L57): picker controls and the window and region selection overlay.
 - [CaptureSession](../../Sources/AgentAnnotateKit/Session.swift#L4): gestures, scenes (one screenshot per scene), pause and the export order.
 - [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L96): ScreenCaptureKit lookup and screenshots, excluding Agent Annotate's own windows.

@@ -131,9 +131,60 @@ extension AnnotateApp {
     func installStatusMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "pencil.tip", accessibilityDescription: "Agent Annotate")
-        item.menu = makeStatusMenu()
+        item.button?.target = self
+        item.button?.action = #selector(statusItemPressed)
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        statusMenu = makeStatusMenu()
         statusItem = item
         applyShortcuts()
+    }
+
+    static let statusMenuMoveLimit = Duration.seconds(1)
+
+    @objc func statusItemPressed() {
+        guard let item = statusItem, let window = item.button?.window else { return }
+        openStatusMenu(from: window, pointer: NSEvent.mouseLocation, screens: NSScreen.screens.map(\.frame)) { [weak self] in
+            guard let self, let item = statusItem else { return }
+            item.menu = statusMenu
+            item.button?.performClick(nil)
+            item.menu = nil
+        }
+    }
+
+    func openStatusMenu(from window: NSWindow, pointer: CGPoint, screens: [CGRect], open: @escaping () -> Void) {
+        endStatusMenuWait()
+        guard let clicked = screens.first(where: { Self.area($0, reaches: pointer) }),
+              !Self.area(clicked, reaches: CGPoint(x: window.frame.midX, y: window.frame.midY)) else { return open() }
+        let moves = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window,
+                                                           queue: .main) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let frame = window?.frame, Self.area(clicked, reaches: CGPoint(x: frame.midX, y: frame.midY)),
+                      (frame.minX...frame.maxX).contains(pointer.x) else { return }
+                self?.openWaitingStatusMenu()
+            }
+        }
+        let limit = Task { [weak self] in
+            do { try await Task.sleep(for: Self.statusMenuMoveLimit) } catch { return }
+            self?.openWaitingStatusMenu()
+        }
+        statusMenuWait = (moves, limit, open)
+    }
+
+    nonisolated static func area(_ area: CGRect, reaches point: CGPoint) -> Bool {
+        (area.minX...area.maxX).contains(point.x) && (area.minY...area.maxY).contains(point.y)
+    }
+
+    func openWaitingStatusMenu() {
+        let open = statusMenuWait?.open
+        endStatusMenuWait()
+        open?()
+    }
+
+    func endStatusMenuWait() {
+        guard let statusMenuWait else { return }
+        NotificationCenter.default.removeObserver(statusMenuWait.moves)
+        statusMenuWait.limit.cancel()
+        self.statusMenuWait = nil
     }
 
     static func makeMainMenu() -> NSMenu {

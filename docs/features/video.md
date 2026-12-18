@@ -17,8 +17,8 @@ A user turns Video on in the picker to record a silent movie of the target besid
 ## Where it lives
 
 - [SilentVideo](../../Sources/AgentAnnotateKit/Video.swift#L6): clips, which ones a successful save covered, saving and the scratch directory.
-- [AnnotateApp.saveVideo](../../Sources/AgentAnnotateKit/App.swift#L571): the save panel and export, and its error path.
-- [copyCapture](../../Sources/AgentAnnotateKit/App.swift#L400): the unsaved-video check before closing.
+- [AnnotateApp.saveVideo](../../Sources/AgentAnnotateKit/App.swift#L580): the save panel and export, and its error path.
+- [copyCapture](../../Sources/AgentAnnotateKit/App.swift#L409): the unsaved-video check before closing.
 
 ## How to prove it
 

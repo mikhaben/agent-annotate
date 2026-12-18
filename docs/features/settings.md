@@ -19,7 +19,7 @@
 ## Where it lives
 
 - [SettingsWindow](../../Sources/AgentAnnotateKit/SettingsWindow.swift#L74): the window, sidebar, remembered section and dialog host.
-- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L8) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L142): opening a section and the menu bar menu.
+- [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L8) and [makeStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L212): opening a section and the menu bar menu; [openStatusMenu](../../Sources/AgentAnnotateKit/AppSettings.swift#L154) opens it on the display whose menu bar was clicked.
 - [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L9) and [LinksPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L77).
 - [Provider](../../Sources/AgentAnnotateKit/Providers.swift#L14): the provider list, key accounts, masking, voice and text models, transcriber routes and verification.
 - [ProviderKeys](../../Sources/AgentAnnotateKit/ProviderKeys.swift#L4) and [ProvidersPage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L146): key states, verification, Remove, and the Providers section.
@@ -29,7 +29,7 @@
 
 Preconditions: `make check` builds; keys live in an in-memory store and verification is scripted, so no check reaches the Keychain or the network.
 
-- **General, Links and keys.** `--settings` drives the real pages: the shared Video switch, both Screen Recording states, the copied link, the remembered section, and each key state, including the refused reason with the key scrubbed, unreachable, masked saved keys and Remove. It prints `Settings general, links, remembered section, provider keys and voice choice checks passed`.
+- **General, Links and keys.** `--settings` drives the real pages: the shared Video switch, both Screen Recording states, the copied link, the remembered section, and each key state, including the refused reason with the key scrubbed, unreachable, masked saved keys and Remove. It also opens the status menu from a stand-in item window after a click on another display's bar and expects the menu to wait until that window has moved under the pointer. It prints `Settings general, links, remembered section, provider keys, voice choice and status menu display checks passed`.
 - **Remove wins.** `--voice` removes a key while its verification is held and expects nothing stored.
 - **Renders.** `make fixture OUT=build/fixture` writes `settings-<section>.png` for every section plus the dialog and shortcut states.
 - **Live.** Owner only: real keys verified by each provider, a refused key, and the Keychain across launches. See [the testing guide](../../test/TESTING.md#owner-only-checks).
@@ -41,4 +41,5 @@ Automated: `make check`; `make fixture` for the renders.
 - `openai-api-key` is the account the earlier OpenAI-only key used, so an existing key keeps working.
 - Replacing a saved key takes Remove, then Add key. If the Keychain refuses Remove, the row keeps the masked key and shows the Keychain's reason.
 - The app is a menu bar accessory, so it installs a hidden main menu whose Edit menu gives Settings text fields ⌘Z, ⇧⌘Z, ⌘X, ⌘C, ⌘V and ⌘A. Dock and review shortcuts still come first because their panel handles key equivalents before the menu.
+- With a menu bar on each display, a click on the item in another display's bar is what moves the bar there, and the item reaches that display about 80 ms after the click. Opening the menu at once would anchor it under the item on the display it is leaving, so the menu waits for the move, or opens anyway after one second.
 - Anthropic, Google and a custom endpoint are not built; the provider list is exactly the seven above.

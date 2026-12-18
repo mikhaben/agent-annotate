@@ -18,8 +18,8 @@ A user copies the capture to the clipboard straight from recording, or opens rev
 
 ## Where it lives
 
-- [AnnotateApp.copyCapture](../../Sources/AgentAnnotateKit/App.swift#L400): copy from recording, including waiting for the last gesture, unsaved video, pending voice and running [transformations](transformations.md).
-- [showReview](../../Sources/AgentAnnotateKit/App.swift#L316) and [copyReview](../../Sources/AgentAnnotateKit/App.swift#L468): entering review and copying from it.
+- [AnnotateApp.copyCapture](../../Sources/AgentAnnotateKit/App.swift#L409): copy from recording, including waiting for the last gesture, unsaved video, pending voice and running [transformations](transformations.md).
+- [showReview](../../Sources/AgentAnnotateKit/App.swift#L325) and [copyReview](../../Sources/AgentAnnotateKit/App.swift#L477): entering review and copying from it.
 - [ReviewDock](../../Sources/AgentAnnotateKit/Review.swift#L4): review controls, the instructions editor and the spoken notes area.
 - [InkDrawing.composite](../../Sources/AgentAnnotateKit/Marks.swift#L180) and [agentSize](../../Sources/AgentAnnotateKit/Marks.swift#L158): draw the marks and scale an oversized frame to the agent limits.
 - [CaptureExport.copy](../../Sources/AgentAnnotateKit/Marks.swift#L219): writes the text item and one PNG item per screenshot to the pasteboard it is given.

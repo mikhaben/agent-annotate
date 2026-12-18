@@ -68,3 +68,4 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 - The real Keychain for each provider: save, read on the next launch, Remove, and an existing `openai-api-key` from an earlier install.
 - The real global hot key: the picker shortcut from another app, a changed and a removed shortcut, and a combination macOS refuses.
 - A live ScreenCaptureKit video stream saved to disk.
+- With two displays, the menu bar item's first click on the display whose menu bar is not active opens the menu under that click, not on the other display.

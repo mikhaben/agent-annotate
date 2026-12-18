@@ -55,10 +55,45 @@ extension AnnotateApp {
     static func checkSettings() async throws {
         try checkGeneralAndLinks()
         try checkEditMenu()
+        try await checkStatusMenuDisplay()
         try checkDockAccent()
         try await checkProviderKeys()
         try await checkVoiceChoice()
-        print("Settings general, links, remembered section, provider keys and voice choice checks passed")
+        print("Settings general, links, remembered section, provider keys, voice choice and status menu display checks passed")
+    }
+
+    private static func checkStatusMenuDisplay() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let app = rig.app(voice: false)
+        let builtIn = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let external = CGRect(x: 1512, y: -458, width: 2560, height: 1440)
+        let screens = [builtIn, external]
+        let item = NSWindow(contentRect: CGRect(x: 869, y: 949, width: 38, height: 33), styleMask: .borderless,
+                            backing: .buffered, defer: true)
+        item.isReleasedWhenClosed = false
+        var opened = 0
+
+        app.openStatusMenu(from: item, pointer: CGPoint(x: 880, y: 970), screens: screens) { opened += 1 }
+        try VoiceCheck.expect(opened == 1, "A click on the icon in the bar that holds it must open the menu at once")
+
+        app.openStatusMenu(from: item, pointer: CGPoint(x: 3227, y: 970), screens: screens) { opened += 1 }
+        try VoiceCheck.expect(opened == 1, "A click in the other display's bar must wait for the icon to move there, not open under the old display's icon")
+        item.setFrame(CGRect(x: 3017, y: 949, width: 38, height: 33), display: false)
+        try await VoiceCheck.quiet()
+        try VoiceCheck.expect(opened == 1, "The menu must not open while the icon is still sliding into place on the clicked display")
+        item.setFrame(CGRect(x: 3209, y: 949, width: 38, height: 33), display: false)
+        try await VoiceCheck.waitUntil("the menu opens under the moved icon") { opened == 2 }
+        item.setFrame(CGRect(x: 3100, y: 949, width: 38, height: 33), display: false)
+        try await VoiceCheck.quiet()
+        try VoiceCheck.expect(opened == 2, "A later move must not open the menu again")
+
+        app.openStatusMenu(from: item, pointer: CGPoint(x: 880, y: 970), screens: screens) { opened += 1 }
+        app.openStatusMenu(from: item, pointer: CGPoint(x: 880, y: 970), screens: screens) { opened += 1 }
+        try VoiceCheck.expect(opened == 2, "Clicks on another display's bar must wait")
+        try await VoiceCheck.waitUntil("the menu opens after the move limit", seconds: 3) { opened == 3 }
+        try await Task.sleep(for: AnnotateApp.statusMenuMoveLimit)
+        try VoiceCheck.expect(opened == 3, "A repeated click must replace the earlier wait, so the menu opens once")
     }
 
     private static func checkProviderKeys() async throws {
