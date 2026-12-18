@@ -278,6 +278,8 @@ final class VoiceRig {
     var screenAccess = true
     var opened: [URL] = []
     let archive = RecordedArchive()
+    var store: SessionStore?
+    var revealed: [URL] = []
     var holdingAccess = false
     var accessRequests = 0
     var inputs = 0
@@ -413,7 +415,7 @@ final class VoiceRig {
             return try await self.answer(request)
         }, services: services, defaults: defaults, presentWindow: { _ in }, screenAccess: { [unowned self] in screenAccess },
            microphoneDenied: { [unowned self] in microphoneDenied }, openURL: { [unowned self] in opened.append($0) }, hotKeys: hotKeys,
-           archive: archive)
+           archive: store ?? archive, reveal: { [unowned self] in revealed += $0 })
         let board = pasteboard
         return AnnotateApp(pasteboard: { board }, presentDock: { _, _ in }, environment: environment)
     }

@@ -3,6 +3,7 @@ import AppKit
 enum Glyph {
     case gear, mic, key, wand, command, link, video, display, plus, copy, check, cross, pencil, back, spinner
     case alert, up, down, trash, chevrons, arrow, rectangle, pin, eraser, undo, redo, captures, pause, play
+    case clock, folder, left, right, document, rotate
 
     private var shapes: String {
         switch self {
@@ -80,6 +81,19 @@ enum Glyph {
             #"<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>"#
         case .play:
             #"<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>"#
+        case .clock:
+            #"<path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="10"/>"#
+        case .folder:
+            #"<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>"#
+        case .left:
+            #"<path d="m15 18-6-6 6-6"/>"#
+        case .right:
+            #"<path d="m9 18 6-6-6-6"/>"#
+        case .document:
+            #"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>"#
+                + #"<path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>"#
+        case .rotate:
+            #"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#
         }
     }
 

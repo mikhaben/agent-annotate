@@ -22,6 +22,7 @@ extension AnnotateApp {
 
     func makeSettingsPage(_ section: SettingsSection) -> any SettingsPage {
         switch section {
+        case .history: HistoryPage(app: self)
         case .general: GeneralPage(app: self)
         case .voice: VoicePage(app: self)
         case .providers: ProvidersPage(app: self)

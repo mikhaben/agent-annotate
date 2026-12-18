@@ -356,6 +356,10 @@ struct AgentAnnotateFixture {
                 try await AnnotateApp.checkShortcuts()
                 return
             }
+            if args == ["--history"] {
+                try await AnnotateApp.checkHistory()
+                return
+            }
             if args == ["--transformations"] {
                 try await AnnotateApp.checkTransformations()
                 return
@@ -381,7 +385,7 @@ struct AgentAnnotateFixture {
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
                 try FileHandle.standardOutput.write(contentsOf: encoder.encode(output))
             } else {
-                throw FixtureFailure.check("Use --check, --last-gesture, --review-regressions, --public-interface, --voice, --settings, --transformations, --shortcuts, --export-settings <dir>, or --export <dock.png>")
+                throw FixtureFailure.check("Use --check, --last-gesture, --review-regressions, --public-interface, --voice, --settings, --transformations, --shortcuts, --history, --export-settings <dir>, or --export <dock.png>")
             }
         } catch {
             FileHandle.standardError.write(Data("Fixture failed: \(error.localizedDescription)\n".utf8))

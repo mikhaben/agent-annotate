@@ -1,10 +1,11 @@
 import AppKit
 
 enum SettingsSection: String, CaseIterable {
-    case general, voice, providers, transformations, shortcuts, links
+    case history, general, voice, providers, transformations, shortcuts, links
 
     var title: String {
         switch self {
+        case .history: "History"
         case .general: "General"
         case .voice: "Voice"
         case .providers: "Providers"
@@ -16,6 +17,7 @@ enum SettingsSection: String, CaseIterable {
 
     var glyph: Glyph {
         switch self {
+        case .history: .clock
         case .general: .gear
         case .voice: .mic
         case .providers: .key

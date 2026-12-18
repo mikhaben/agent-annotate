@@ -6,6 +6,7 @@ struct FinishedSession {
         let sampleRate: Double
         let transcript: String?
         let screenshot: Int?
+        var timing = TakeTiming()
     }
 
     let startedAt: Date
@@ -19,6 +20,7 @@ struct FinishedSession {
     let voice: [VoiceTake]
     let voiceProvider: String?
     let voiceModel: String?
+    var notesShots: [NotesShot] = []
 }
 
 @MainActor

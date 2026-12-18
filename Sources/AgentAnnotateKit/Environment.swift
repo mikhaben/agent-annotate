@@ -14,6 +14,7 @@ struct AppEnvironment {
     var openURL: (URL) -> Void
     var hotKeys: any HotKeys
     var archive: any SessionArchive
+    var reveal: ([URL]) -> Void
 
     static var live: AppEnvironment {
         AppEnvironment(
@@ -37,6 +38,7 @@ struct AppEnvironment {
             microphoneDenied: { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) },
             openURL: { NSWorkspace.shared.open($0) },
             hotKeys: CarbonHotKeys(),
-            archive: UnavailableSessionArchive())
+            archive: SessionStore.live(),
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting($0) })
     }
 }

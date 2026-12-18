@@ -290,6 +290,7 @@ extension AnnotateApp {
         shortcuts.stop()
         app.settings?.window.close()
         try await exportDockStates(directory)
+        try await exportHistory(directory)
     }
 
     private static func exportDockStates(_ directory: String) async throws {

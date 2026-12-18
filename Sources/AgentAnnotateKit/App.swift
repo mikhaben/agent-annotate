@@ -50,6 +50,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var pendingCopy: Task<Void, Never>?
     var voiceHeld = false
     var copyNotice: String?
+    var showViewer: (_ screenshots: [Data], _ index: Int) -> Void = { _, _ in }
+    var showHistory: () -> Void = {}
+    lazy var history = makeHistory()
+    var viewer: SessionViewer?
 
     init(pasteboard: @escaping () -> NSPasteboard = { .general },
          presentDock: @escaping (OverlayPanel, Bool) -> Void = { panel, key in
@@ -78,6 +82,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         monitorTermination()
         NSApp.mainMenu = Self.makeMainMenu()
         installStatusMenu()
+        installHistory()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification,
                                                object: nil)
@@ -106,6 +111,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         teardown()
+        history?.stop()
         environment.hotKeys.unregister()
     }
 
