@@ -34,6 +34,7 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, picker keys, result focus, Settings pausing, the first permission request, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
 | `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
+| `--frames [pen, finish, eraser, laser, voice, video or history]` | Main-thread time per event and frame, described under [Frame times](#frame-times) |
 | `--check-bundle-info <plist> <binary> <icon>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
 | `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review; run by `make fixture`, not `make check` |
@@ -44,6 +45,20 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 **Artifacts** `make check` writes only build output (`build/`, `.build/`, `target/`) and its console log. `make fixture` writes `$(OUT)/dock.png`, `$(OUT)/result.json`, `$(OUT)/settings-*.png`, `$(OUT)/viewer-*.png` and `$(OUT)/dock-*.png`.
 **Cleanup** Nothing stays running. Video checks write their clips under `build/`, and History checks remove their `build/history-fixture-*` folders; `build/` is disposable.
 **Evidence standards** Drive the real app objects (`AnnotateApp`, docks, `CaptureSession`, `VoiceRecorder`) through their actions and key handler, then read the result back from the pasteboard, files or the take. Replace only the system boundaries listed under Fixture.
+
+### Frame times
+
+`./build/AgentAnnotateFixture --frames` drives the real overlay, dock, History and viewer with 120 mouse events a second and prints the main-thread time of each event together with the layout, drawing and Core Animation commit it causes. One group runs alone when named, such as `--frames pen`. Windows are never ordered in: `CATransaction.flush()` still draws their layers at the scale of the display their frame is on, so nothing appears. A display scale that no connected display has is skipped and named.
+
+- `longest work between` is the longest stretch the main thread worked between two events, such as a screenshot landing.
+- `views drawn` counts `draw(_:)` calls of Annotate's views per event, and `overlay redrawn` the share of the drawing overlay they covered.
+- It counts this process only. Work that layers hand to WindowServer needs a live run.
+- The shipped app is a release build. Build the release fixture apart from the debug one, then run it alone on a quiet machine:
+
+```sh
+heavy -- swift build -c release --scratch-path .build/frames --product AgentAnnotateFixture -Xswiftc -enable-testing
+heavy -- .build/frames/release/AgentAnnotateFixture --frames
+```
 
 ## Decisions and learned rules
 
