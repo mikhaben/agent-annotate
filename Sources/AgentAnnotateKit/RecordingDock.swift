@@ -101,38 +101,6 @@ final class CaptureStackButton: ToolbarButton {
     }
 }
 
-final class VoiceButton: ToolbarButton {
-    private(set) var bars = VoiceButton.bars(0)
-    var level: Float = 0 {
-        didSet {
-            let next = Self.bars(level)
-            guard next != bars else { return }
-            bars = next
-            if selected { needsDisplay = true }
-        }
-    }
-    var listening = true { didSet { if listening != oldValue { needsDisplay = true } } }
-
-    override var tinted: Bool { false }
-    override var intrinsicContentSize: NSSize { NSSize(width: 44, height: 37) }
-
-    static func bars(_ level: Float) -> [CGFloat] {
-        let loud = CGFloat(min(1, max(0, (20 * log10(max(level, 0.000_01)) + 50) / 44)))
-        return [0.45, 0.8, 1, 0.7, 0.5].map { max(0.2, (loud * $0 * 16).rounded() / 16) }
-    }
-
-    override func drawContent(_ ink: NSColor) {
-        guard selected else {
-            Glyph.micOff.draw(in: CGRect(x: bounds.midX - 9.5, y: bounds.midY - 9.5, width: 19, height: 19), color: ink)
-            return
-        }
-        for (index, height) in bars.enumerated() {
-            let bar = CGRect(x: bounds.midX - 12.5 + CGFloat(index) * 5.5, y: bounds.midY - 9 * height, width: 3, height: 18 * height)
-            bar.fill(listening ? ink : Theme.inkFaint, radius: 1.5)
-        }
-    }
-}
-
 @MainActor
 final class RecordingDock {
     let view: NSView
@@ -160,7 +128,7 @@ final class RecordingDock {
         eraser = ToolbarButton("Eraser", glyph: .eraser) { action(.tool(.eraser)) }
         undo = ToolbarButton("Undo", glyph: .undo) { action(.undo) }
         redo = ToolbarButton("Redo", glyph: .redo) { action(.redo) }
-        voice = VoiceButton("Voice") { action(.voice) }
+        voice = VoiceButton { action(.voice) }
         pause = ToolbarButton("Pause", glyph: .pause) { action(.pause) }
         cancel = ToolbarButton("Cancel", glyph: .cross) { action(.cancel) }
         finish = ToolbarButton("Finish", glyph: .check, go: true) { action(.finish) }
@@ -232,8 +200,8 @@ final class RecordingDock {
         voice.stopped = !state.voice
         voice.toolTip = state.voice ? voiceTips.off : voiceTips.on
         voice.isEnabled = !state.busy
-        voice.level = recording ? state.level : 0
-        voice.listening = recording
+        voice.listening = state.voice && free
+        setLevel(state.level)
         finish.isEnabled = !state.busy
         finish.waiting = state.busy
         finish.toolTip = state.waiting ?? finishTip
@@ -244,7 +212,7 @@ final class RecordingDock {
         pause.isEnabled = !state.busy
     }
 
-    func setLevel(_ level: Float) { voice.level = level }
+    func setLevel(_ level: Float) { voice.level = voice.listening ? level : 0 }
 
     static func clock(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
 }
