@@ -58,6 +58,7 @@ struct VoiceServices {
     var microphoneProblem: () -> String? = { nil }
     var followMicrophone: (@escaping @MainActor () -> Void) -> (@Sendable () -> Void) = { _ in {} }
     var maxTakeSeconds = SessionPolicy().maxTakeSeconds
+    var soundDeadline = Duration.seconds(3)
 
     static var live: VoiceServices {
         VoiceServices(
@@ -83,7 +84,11 @@ struct VoiceServices {
                 return problem(error)
             }
         },
-        followMicrophone: { changed in BuiltInMicrophone.observeLid { Task { @MainActor in changed() } } })
+        followMicrophone: { changed in
+            let input = AppleAudioInput()
+            let stop = input.observeDeviceEvents { { _ in Task { @MainActor in changed() } } }
+            return { withExtendedLifetime(input) { stop() } }
+        })
     }
 
     nonisolated static func problem(_ failure: EngineFailure) -> String {
@@ -144,7 +149,9 @@ final class VoiceRecorder {
     private(set) var closing: Task<Void, Never>?
     private(set) var problem: VoiceProblem?
     private(set) var level: Float = 0
+    private(set) var sendsNoSound = false
     private var heardOnlySilence = false
+    private var heardSound = false
     var changed: (() -> Void)?
     var levelChanged: (() -> Void)?
     var refused: ((Provider, Int) -> Void)?
@@ -167,6 +174,7 @@ final class VoiceRecorder {
     private var usedKey = ""
     private var heardAt: ContinuousClock.Instant?
     private var silenceWatch: Task<Void, Never>?
+    private var soundWatch: Task<Void, Never>?
     private var changeWaiters: [CheckedContinuation<Void, Never>] = []
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var settleWaiters: [CheckedContinuation<Void, Never>] = []
@@ -214,7 +222,7 @@ final class VoiceRecorder {
         guard !closed, next != mode else { return }
         let gateWasOpen = mode == .recording
         mode = next
-        if next != .recording { hush() }
+        if next == .recording { watchForSound() } else { hush() }
         if next == .recording, inputFailure != nil {
             inputFailure = nil
             changed?()
@@ -250,6 +258,7 @@ final class VoiceRecorder {
             Task { await dead.session.shutdown() }
         }
         missing = nil
+        heardSound = false
         wake()
         changed?()
     }
@@ -312,6 +321,7 @@ final class VoiceRecorder {
         closed = true
         mode = .stopped
         silenceWatch?.cancel()
+        soundWatch?.cancel()
         for take in takes {
             take.job?.cancel()
             take.samples = []
@@ -393,6 +403,7 @@ final class VoiceRecorder {
         } else if mode != .recording {
             _ = engine.input.setPaused(true)
         }
+        watchForSound()
         changed?()
     }
 
@@ -424,6 +435,7 @@ final class VoiceRecorder {
     }
 
     private func stopVoice(_ reason: String) {
+        stopWatchingForSound()
         disabled = true
         notice = reason
         changed?()
@@ -599,6 +611,8 @@ final class VoiceRecorder {
         guard mode == .recording else { return }
         if rms > 0 {
             heardAt = .now
+            heardSound = true
+            stopWatchingForSound()
             watchForSilence()
         }
         guard heardAt != nil else { return }
@@ -606,7 +620,26 @@ final class VoiceRecorder {
         levelChanged?()
     }
 
+    private func watchForSound() {
+        guard mode == .recording, live != nil, !heardSound, soundWatch == nil else { return }
+        let deadline = services.soundDeadline
+        soundWatch = Task { [weak self] in
+            do { try await Task.sleep(for: deadline) } catch { return }
+            self?.sendsNoSound = true
+            self?.changed?()
+        }
+    }
+
+    private func stopWatchingForSound() {
+        soundWatch?.cancel()
+        soundWatch = nil
+        guard sendsNoSound else { return }
+        sendsNoSound = false
+        changed?()
+    }
+
     private func hush() {
+        stopWatchingForSound()
         heardAt = nil
         guard level > 0 else { return }
         level = 0

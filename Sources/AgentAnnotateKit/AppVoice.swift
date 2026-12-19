@@ -20,8 +20,10 @@ extension AnnotateApp {
             notice.close = { [weak self] in self?.closeVoiceTrouble(failure) }
             return notice
         }
-        guard let text = voice.inputFailure ?? voice.notice, text != closedVoiceFailure else { return nil }
-        return Notice(text: text, kind: .alert, close: { [weak self] in self?.closeVoiceTrouble(text) })
+        let soundless = voice.sendsNoSound ? "The microphone is sending no sound." : nil
+        guard let text = voice.inputFailure ?? voice.notice ?? soundless, text != closedVoiceFailure else { return nil }
+        return Notice(text: text, detail: text == soundless ? "Check that it isn’t muted or switched off." : nil, kind: .alert,
+                      close: { [weak self] in self?.closeVoiceTrouble(text) })
     }
 
     private func closeVoiceTrouble(_ text: String) {

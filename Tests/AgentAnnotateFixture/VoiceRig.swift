@@ -322,6 +322,7 @@ final class VoiceRig {
     var microphoneDenied = false
     var clock: UInt64 = 0
     var maxTakeSeconds: Double?
+    var soundDeadline = Duration.seconds(600)
     var transcriber: ((String) -> any STTEngine)?
     var verify: (Provider, String) -> KeyCheck = { _, _ in .valid }
     var holdingVerification = false
@@ -463,6 +464,7 @@ final class VoiceRig {
                 return { [weak self] in MainActor.assumeIsolated { self?.lidWatchers[id] = nil } }
             })
         if let maxTakeSeconds { services.maxTakeSeconds = maxTakeSeconds }
+        services.soundDeadline = soundDeadline
         let environment = AppEnvironment(keys: keys, verify: { [unowned self] provider, key in
             if holdingVerification { await withCheckedContinuation { verifyWaiters.append($0) } }
             return verify(provider, key)

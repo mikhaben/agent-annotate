@@ -9,6 +9,7 @@ extension ToolbarCheck {
         ("voice joins a recording", voiceJoins), ("voice gaps", voiceGaps), ("quick toggling", quickToggling),
         ("voice while paused", voiceWhilePaused), ("denied microphone", deniedMicrophone), ("closed lid", closedLid),
         ("lid closed mid-take", lidClosedMidTake), ("picker with the lid closed", pickerLid), ("soundless take", soundlessTake),
+        ("silent microphone", silentMicrophone),
         ("refused key", refusedKey),
         ("voice before Finish", voiceBeforeFinish), ("remembered voice", rememberedVoice), ("no key", noKey),
         ("keys while drawing", keysStayUnread), ("meter motion", meterMotion), ("meter range", meterRange),
@@ -265,6 +266,28 @@ extension ToolbarCheck {
         try VoiceCheck.expect(rig.script.received.isEmpty && VoiceCheck.copiedText(rig)?.contains("Invented") != true
                               && app.landingNotice?.detail?.contains("The microphone sent no sound.") == true,
                               "Exact silence must not be uploaded, and the result must say so, got \(app.landingNotice?.detail ?? "nil")")
+        app.teardown()
+    }
+
+    static func silentMicrophone() async throws {
+        let rig = try VoiceRig(takes: [([Float](repeating: 0, count: 1_600), 1_000)], replies: [.text("Heard.")])
+        defer { rig.finish() }
+        rig.soundDeadline = .milliseconds(50)
+        let (app, session, dock, _) = try recording(rig, voice: true)
+        await line(session, y: 100)
+        try await VoiceCheck.waitUntil("a silent microphone is reported while recording") {
+            dock.noticeText?.hasPrefix("The microphone is sending no sound.") == true
+        }
+        try VoiceCheck.expect(dock.voice.selected && app.voice?.disabled == false, "A silent microphone must leave Voice on")
+        app.handle(.pause)
+        try VoiceCheck.expect(dock.noticeText == nil, "A paused microphone is meant to be silent, got \(dock.noticeText ?? "nil")")
+        app.handle(.pause)
+        try await VoiceCheck.waitUntil("the report returns after the pause") { dock.noticeText != nil }
+        rig.microphone.speak(speech(0.5, frequency: 0.1))
+        try await VoiceCheck.waitUntil("sound takes the report back") { dock.noticeText == nil }
+        rig.microphone.speak([Float](repeating: 0, count: 1_600))
+        try await VoiceCheck.quiet()
+        try VoiceCheck.expect(dock.noticeText == nil, "Silence after speech must not be reported, got \(dock.noticeText ?? "nil")")
         app.teardown()
     }
 
