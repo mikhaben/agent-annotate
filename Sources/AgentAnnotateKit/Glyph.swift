@@ -4,7 +4,7 @@ enum Glyph {
     case gear, mic, key, wand, command, link, video, display, plus, copy, check, cross, pencil, back, spinner
     case alert, up, down, trash, chevrons, arrow, rectangle, pin, eraser, undo, redo, captures, pause, play
     case laser, pointer, micOff, appWindow, scan, clipboardCheck, squareDashed, accessibility, rotate, folder, sparkles
-    case clock, left, right, document
+    case clock, left, right, document, enter
 
     private var shapes: String {
         switch self {
@@ -66,7 +66,9 @@ enum Glyph {
         case .chevrons:
             #"<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>"#
         case .arrow:
-            #"<path d="M7 7h10v10"/><path d="M7 17 17 7"/>"#
+            #"<path d="M13 5h6v6"/><path d="M19 5 5 19"/>"#
+        case .enter:
+            #"<path d="m9 10-5 5 5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>"#
         case .rectangle:
             #"<rect width="18" height="18" x="3" y="3" rx="2"/>"#
         case .pin:

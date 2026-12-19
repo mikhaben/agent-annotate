@@ -15,7 +15,7 @@ struct DockState {
     var busy = false
 }
 
-final class CaptureStackButton: DockButton {
+final class CaptureStackButton: ToolbarButton {
     var thumbnails: [NSImage] = [] {
         didSet {
             guard thumbnails.count != oldValue.count || zip(thumbnails, oldValue).contains(where: { $0 !== $1 }) else { return }
@@ -25,10 +25,8 @@ final class CaptureStackButton: DockButton {
     var count = 0 {
         didSet {
             guard count != oldValue else { return }
-            if count > oldValue { ticks += 1 }
+            number.count = count
             setAccessibilityValue(count)
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
         }
     }
     var videoTime: String? {
@@ -38,14 +36,18 @@ final class CaptureStackButton: DockButton {
             needsDisplay = true
         }
     }
-    private(set) var ticks = 0
 
-    private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .bold)
     private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+    private let number = BadgeView()
 
     init(action: @escaping () -> Void) {
         super.init("Captures", action: action)
         toolTip = "Captures · click to view"
+        addSubview(number)
+        NSLayoutConstraint.activate([
+            number.topAnchor.constraint(equalTo: topAnchor),
+            number.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+        ])
     }
 
     required init?(coder: NSCoder) { nil }
@@ -54,40 +56,46 @@ final class CaptureStackButton: DockButton {
         videoTime.map { ceil($0.size(withAttributes: [.font: Self.timeFont]).width) + 22 } ?? 0
     }
 
-    override var intrinsicContentSize: NSSize {
-        let digits = ceil(String(count).size(withAttributes: [.font: Self.countFont]).width)
-        return NSSize(width: 10 + timeWidth + 40 + 8 + digits + 8, height: 37)
-    }
+    override var intrinsicContentSize: NSSize { NSSize(width: timeWidth + 52, height: 37) }
 
-    var slot: CGRect { CGRect(x: 10 + timeWidth, y: 6, width: 40, height: 25) }
+    var slot: CGRect { CGRect(x: timeWidth + 9, y: 7, width: 32, height: 23) }
 
     var slotOnScreen: CGRect? { window?.convertToScreen(convert(slot, to: nil)) }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let x: CGFloat = 10
+    override func drawContent(_ ink: NSColor) {
         if let videoTime {
-            CGRect(x: x, y: bounds.midY - 4, width: 8, height: 8).fill(Theme.badge, radius: 4)
-            let attributes: [NSAttributedString.Key: Any] = [.font: Self.timeFont, .foregroundColor: Theme.ink]
+            CGRect(x: 10, y: bounds.midY - 4, width: 8, height: 8).fill(Theme.badge, radius: 4)
+            let attributes: [NSAttributedString.Key: Any] = [.font: Self.timeFont, .foregroundColor: ink]
             let size = videoTime.size(withAttributes: attributes)
-            videoTime.draw(at: CGPoint(x: x + 14, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+            videoTime.draw(at: CGPoint(x: 24, y: (bounds.height - size.height) / 2), withAttributes: attributes)
         }
-        if thumbnails.isEmpty {
-            Glyph.captures.draw(in: CGRect(x: slot.midX - 9, y: slot.midY - 9, width: 18, height: 18),
-                                color: Theme.inkFaint)
+        guard !thumbnails.isEmpty else {
+            Glyph.captures.draw(in: CGRect(x: slot.midX - 9.5, y: slot.midY - 9.5, width: 19, height: 19), color: ink)
+            return
         }
-        for (index, image) in thumbnails.prefix(2).enumerated().reversed() {
-            let offset = CGFloat(index) * 4
-            let frame = CGRect(x: slot.minX + offset, y: slot.minY + offset, width: slot.width - 4, height: slot.height - 4)
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4).addClip()
-            image.draw(in: frame)
-            NSGraphicsContext.restoreGraphicsState()
-            frame.fill(.clear, radius: 4, ring: NSColor.white.withAlphaComponent(0.35))
+        let shown = thumbnails.prefix(2)
+        for (index, image) in shown.enumerated().reversed() {
+            let older = index == 1 || shown.count == 1
+            drawCard(image, in: older ? slot : slot.offsetBy(dx: 1, dy: 1), turned: older ? -4 : 4)
         }
-        let text = String(count)
-        let attributes: [NSAttributedString.Key: Any] = [.font: Self.countFont, .foregroundColor: Theme.ink]
-        let size = text.size(withAttributes: attributes)
-        text.draw(at: CGPoint(x: slot.maxX + 8, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+    }
+
+    private func drawCard(_ image: NSImage, in frame: CGRect, turned degrees: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let turn = NSAffineTransform()
+        turn.translateX(by: frame.midX, yBy: frame.midY)
+        turn.rotate(byDegrees: degrees)
+        turn.translateX(by: -frame.midX, yBy: -frame.midY)
+        turn.concat()
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4).addClip()
+        let fit = max(frame.width / image.size.width, frame.height / image.size.height)
+        let size = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+        image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
+                              width: size.width, height: size.height))
+        NSGraphicsContext.restoreGraphicsState()
+        frame.fill(.clear, radius: 4, ring: NSColor.white.withAlphaComponent(0.45))
     }
 }
 
@@ -101,19 +109,24 @@ final class VoiceButton: ToolbarButton {
             if selected { needsDisplay = true }
         }
     }
+    var listening = true { didSet { if listening != oldValue { needsDisplay = true } } }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 62, height: 37) }
+    override var tinted: Bool { false }
+    override var intrinsicContentSize: NSSize { NSSize(width: 44, height: 37) }
 
     static func bars(_ level: Float) -> [CGFloat] {
         let loud = CGFloat(min(1, max(0, (20 * log10(max(level, 0.000_01)) + 50) / 44)))
-        return [0.45, 0.8, 1, 0.7, 0.5].map { max(0.18, (loud * $0 * 16).rounded() / 16) }
+        return [0.45, 0.8, 1, 0.7, 0.5].map { max(0.2, (loud * $0 * 16).rounded() / 16) }
     }
 
     override func drawContent(_ ink: NSColor) {
-        (selected ? Glyph.mic : .micOff).draw(in: CGRect(x: 9, y: (bounds.height - 18) / 2, width: 18, height: 18), color: ink)
-        for (index, height) in (selected ? bars : Self.bars(0)).enumerated() {
-            let bar = CGRect(x: 31 + CGFloat(index) * 5, y: bounds.midY - 8 * height, width: 3, height: 16 * height)
-            bar.fill(selected ? ink : ink.faded(0.4), radius: 1.5)
+        guard selected else {
+            Glyph.micOff.draw(in: CGRect(x: bounds.midX - 9.5, y: bounds.midY - 9.5, width: 19, height: 19), color: ink)
+            return
+        }
+        for (index, height) in bars.enumerated() {
+            let bar = CGRect(x: bounds.midX - 12.5 + CGFloat(index) * 5.5, y: bounds.midY - 9 * height, width: 3, height: 18 * height)
+            bar.fill(listening ? ink : Theme.inkFaint, radius: 1.5)
         }
     }
 }
@@ -220,6 +233,7 @@ final class RecordingDock {
         voice.toolTip = state.voice ? voiceTips.off : voiceTips.on
         voice.isEnabled = !state.busy
         voice.level = recording ? state.level : 0
+        voice.listening = recording
         finish.isEnabled = !state.busy
         pause.glyph = recording ? .pause : .play
         pause.selected = !recording

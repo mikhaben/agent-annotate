@@ -87,6 +87,7 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 - The quit question over a Screen target with the pen armed: on top and answered by Return and Esc without a click first, also while another app is active.
 - Keyboard focus: typing reaches the app pasted into and stays there while the result saves; Esc closes the notice while it has focus.
 - Holding Space, clicking another app and releasing Space arms the tool again.
+- The tool rail: after working in another app, one click on a tool arms it and its keys work at once, and tooltips show while the other app is active.
 - The real general pasteboard: paste a copy into an agent chat and confirm the text item comes before the PNGs.
 - Paste back into the app you were in with Accessibility granted, and the Allow paste back path without it.
 - The app and menu bar icons in Finder, the Dock and the menu bar.

@@ -5,7 +5,7 @@ extension Theme {
     static let dockOn = srgb(0x3EF0B1, 0.16)
     static let dockLine = srgb(0xFFFFFF, 0.13)
     static let badge = srgb(0xFF6B4A)
-    static let badgeInk = srgb(0x0A0A0B)
+    static let countRed = srgb(0xFF4040)
     static let toolbarRadius: CGFloat = 17
     static let noticeRadius: CGFloat = 14
 }
@@ -30,6 +30,8 @@ class ToolbarButton: DockButton {
     private var titleWidth: CGFloat { heading.map { ceil($0.size(withAttributes: titleAttributes).width) } ?? 0 }
     private var glyphWidth: CGFloat { glyph == nil ? 0 : heading == nil ? 19 : 26 }
 
+    var tinted: Bool { selected }
+
     override var intrinsicContentSize: NSSize { NSSize(width: go ? 45 + glyphWidth + titleWidth : 37, height: 37) }
 
     override func mouseEntered(with event: NSEvent) {
@@ -46,7 +48,7 @@ class ToolbarButton: DockButton {
         let opacity: CGFloat = isEnabled ? 1 : 0.32
         let live = over && isEnabled
         let fill: NSColor = go ? (live ? Theme.accentHover : Theme.accent)
-            : selected ? Theme.dockOn : live ? Theme.tileHover : .clear
+            : tinted ? Theme.dockOn : live ? Theme.tileHover : .clear
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
         let ink = go ? Theme.onAccent : selected ? Theme.accent : Theme.ink
         guard go else {
@@ -63,9 +65,7 @@ class ToolbarButton: DockButton {
         }
         let chip = CGRect(x: bounds.width - 30, y: (bounds.height - 20) / 2, width: 20, height: 20)
         chip.fill(Theme.onAccent.withAlphaComponent(0.12 * opacity), radius: 6)
-        let attributes: [NSAttributedString.Key: Any] = [.font: Theme.font(11, .bold), .foregroundColor: ink.faded(opacity)]
-        let size = "↩".size(withAttributes: attributes)
-        "↩".draw(at: CGPoint(x: chip.midX - size.width / 2, y: chip.midY - size.height / 2), withAttributes: attributes)
+        Glyph.enter.draw(in: chip.insetBy(dx: 4, dy: 4), color: ink.faded(opacity))
     }
 
     func drawContent(_ ink: NSColor) {
@@ -75,7 +75,7 @@ class ToolbarButton: DockButton {
 
 final class BadgeView: NSView {
     var count = 0 { didSet { isHidden = count == 0; invalidateIntrinsicContentSize(); needsDisplay = true } }
-    private static let font = NSFont.systemFont(ofSize: 11, weight: .heavy)
+    private static let font = NSFont.systemFont(ofSize: 11, weight: .bold)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -87,15 +87,15 @@ final class BadgeView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let width = String(count).size(withAttributes: [.font: Self.font]).width
-        return NSSize(width: max(19, ceil(width) + 10), height: 19)
+        return NSSize(width: max(17, ceil(width) + 8), height: 17)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        bounds.fill(Theme.badge, radius: bounds.height / 2)
+        bounds.fill(Theme.countRed, radius: bounds.height / 2)
         let text = String(count)
-        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Theme.badgeInk]
+        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: NSColor.white]
         let size = text.size(withAttributes: attributes)
         text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
                   withAttributes: attributes)
