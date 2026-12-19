@@ -238,6 +238,12 @@ extension ToolbarCheck {
         try VoiceCheck.expect(app.wantsVoice && app.picker?.voice.selected == false, "Pressing Voice with the lid closed must not change the choice")
         rig.moveLid(closed: false)
         try VoiceCheck.expect(app.picker?.voice.selected == true && app.pickerNotice == nil, "Opening the lid must turn Voice on in the open picker")
+        app.setVoice(false)
+        rig.moveLid(closed: true)
+        app.setVoice(true)
+        try VoiceCheck.expect(app.picker?.voice.selected == false && app.pickerNotice?.text == lidNotice,
+                              "Voice turned on by a newly saved key must not look on with the lid closed")
+        rig.moveLid(closed: false)
         rig.moveLid(closed: true)
         try VoiceCheck.expect(app.picker?.voice.selected == false && app.pickerNotice?.text == lidNotice, "Closing it must turn Voice off again")
         app.start(Pick(target: .display(1, region: nil), frame: CGRect(x: 0, y: 0, width: 800, height: 600), mode: .screen, label: "Screen"), remembers: false)
@@ -254,6 +260,8 @@ extension ToolbarCheck {
         await line(session, y: 100)
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
         try await JourneyCheck.finish(app)
+        try VoiceCheck.expect(rig.archive.saved.count == 1 && rig.archive.saved.first?.voice.isEmpty == true,
+                              "History must not hold a voice take that has no sound")
         try VoiceCheck.expect(rig.script.received.isEmpty && VoiceCheck.copiedText(rig)?.contains("Invented") != true
                               && app.landingNotice?.detail?.contains("The microphone sent no sound.") == true,
                               "Exact silence must not be uploaded, and the result must say so, got \(app.landingNotice?.detail ?? "nil")")

@@ -120,7 +120,6 @@ final class VoiceRecorder {
         var cutoff: UInt64?
         var result: SpokenTake?
         var transcript: String?
-        var soundless = false
         var job: Task<Void, Never>?
 
         var stretches: [VoiceStretch] {
@@ -145,6 +144,7 @@ final class VoiceRecorder {
     private(set) var closing: Task<Void, Never>?
     private(set) var problem: VoiceProblem?
     private(set) var level: Float = 0
+    private var heardOnlySilence = false
     var changed: (() -> Void)?
     var levelChanged: (() -> Void)?
     var refused: ((Provider, Int) -> Void)?
@@ -186,7 +186,7 @@ final class VoiceRecorder {
     }
 
     var soundless: Bool {
-        !takes.isEmpty && takes.allSatisfy(\.soundless)
+        heardOnlySilence && takes.isEmpty
     }
 
     var isPending: Bool {
@@ -460,8 +460,8 @@ final class VoiceRecorder {
             takes.removeAll { $0 === take }
         } else {
             guard samples.contains(where: { $0 != 0 }) else {
-                take.soundless = true
-                take.state = .done
+                heardOnlySilence = true
+                takes.removeAll { $0 === take }
                 return
             }
             take.samples = samples

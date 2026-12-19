@@ -8,7 +8,7 @@ extension AnnotateApp {
 
     var listened: Bool {
         guard let voice else { return false }
-        return (wantsVoice && !voice.disabled) || !voice.takes.isEmpty
+        return (wantsVoice && !voice.disabled) || !voice.takes.isEmpty || voice.soundless
     }
 
     var voiceTrouble: Notice? {

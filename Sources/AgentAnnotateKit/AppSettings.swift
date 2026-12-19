@@ -124,6 +124,7 @@ extension AnnotateApp: NSMenuItemValidation {
     func setVoice(_ enabled: Bool) {
         wantsVoice = enabled
         environment.defaults.set(enabled, forKey: Self.voiceDefaultsKey)
+        if picker != nil { checkMicrophone() }
         updatePicker()
         settings?.refresh()
     }
