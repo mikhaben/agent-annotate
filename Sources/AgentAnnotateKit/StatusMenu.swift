@@ -20,6 +20,8 @@ struct MenuBarScreen {
     let frame: CGRect
     let barHeight: CGFloat
 
+    static let menuClearance: CGFloat = 8
+
     @MainActor static var available: [MenuBarScreen] {
         NSScreen.screens.map { screen in
             let bar = max(screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
@@ -37,7 +39,7 @@ struct MenuBarScreen {
         let plausible = offset.flatMap { CGRect(origin: .zero, size: button).contains($0) ? $0.x : nil }
         let left = pointer.x - (plausible ?? button.width / 2)
         let x = min(max(left, screen.frame.minX), max(screen.frame.minX, screen.frame.maxX - menuWidth))
-        return CGPoint(x: x, y: screen.frame.maxY - screen.barHeight)
+        return CGPoint(x: x, y: screen.frame.maxY - screen.barHeight - menuClearance)
     }
 }
 

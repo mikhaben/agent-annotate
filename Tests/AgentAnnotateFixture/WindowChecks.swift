@@ -21,17 +21,17 @@ extension AnnotateApp {
         ]
         for (name, external) in layouts {
             let screens = [notch, external]
-            try VoiceCheck.expect(place(880, 970, offset: CGPoint(x: 11, y: 12), screens: screens) == CGPoint(x: 869, y: 945),
-                                  "\(name): the menu must start at the icon's left edge, under the notch display's taller bar")
+            try VoiceCheck.expect(place(880, 970, offset: CGPoint(x: 11, y: 12), screens: screens) == CGPoint(x: 869, y: 937),
+                                  "\(name): the menu must start at the icon's left edge, clear of the notch display's taller bar so it does not scroll")
             let x = external.frame.minX + 1715
             let top = external.frame.maxY
-            try VoiceCheck.expect(place(x, top - 12, offset: CGPoint(x: 20, y: 12), screens: screens) == CGPoint(x: x - 20, y: top - 24),
+            try VoiceCheck.expect(place(x, top - 12, offset: CGPoint(x: 20, y: 12), screens: screens) == CGPoint(x: x - 20, y: top - 32),
                                   "\(name): the menu must open on the display that was clicked")
             for stale in [CGPoint(x: -210, y: 12), CGPoint(x: 211, y: 12), CGPoint(x: 20, y: 600)] {
-                try VoiceCheck.expect(place(x, top - 12, offset: stale, screens: screens) == CGPoint(x: x - 19, y: top - 24),
+                try VoiceCheck.expect(place(x, top - 12, offset: stale, screens: screens) == CGPoint(x: x - 19, y: top - 32),
                                       "\(name): a stale icon frame must not move the menu away from the pointer")
             }
-            try VoiceCheck.expect(place(x, top, offset: nil, screens: screens)?.y == top - 24,
+            try VoiceCheck.expect(place(x, top, offset: nil, screens: screens)?.y == top - 32,
                                   "\(name): a click on the very top edge must still open there")
         }
         try VoiceCheck.expect(place(1500, 970, offset: CGPoint(x: 19, y: 12), screens: [notch])?.x == 1512 - 190,
@@ -52,7 +52,7 @@ extension AnnotateApp {
             open(NSEvent.mouseEvent(with: type, location: CGPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0, windowNumber: 0,
                                     context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         }
-        try VoiceCheck.expect(opened == [CGPoint(x: 381, y: 945), CGPoint(x: 381, y: 945)] && lit == [true, true]
+        try VoiceCheck.expect(opened == [CGPoint(x: 381, y: 937), CGPoint(x: 381, y: 937)] && lit == [true, true]
                               && !icon.isHighlighted && pressed == 0,
                               "A click must open the menu under the pointer with the icon highlighted only meanwhile, got \(opened)")
         open(try VoiceCheck.enter())
