@@ -133,8 +133,10 @@ extension AnnotateApp {
         try await checkHistoryPage()
         try await checkHistoryList()
         try await checkSessionDetail()
+        try await checkItemRemoval()
+        try await checkItemRemovalWhileTranscribing()
         try await checkViewer()
-        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, long list, detail, viewer and Transcribe again checks passed")
+        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, long list, detail, deleting items one by one, viewer and Transcribe again checks passed")
     }
 
     private static func checkManifestParsing() throws {
@@ -372,7 +374,7 @@ extension AnnotateApp {
         try await HistoryCheck.waitIdle(keeper)
         try HistoryCheck.expect(refinished?.target == "Refinished" && store.session(id)?.manifest == refinished,
                                 "Transcribe again must not write an old manifest over a newer save")
-        try HistoryCheck.expect(app.settings?.toast.visibleText?.hasPrefix("This session was saved again while it was transcribing") == true
+        try HistoryCheck.expect(app.settings?.toast.visibleText?.hasPrefix("This session changed while it was transcribing") == true
                                 && app.settings?.toast.actionTitle == "Retry", "An unused transcript must say why and offer Retry")
         app.settings?.toast.runUndo()
         try await HistoryCheck.waitIdle(keeper)
@@ -380,7 +382,7 @@ extension AnnotateApp {
         try await store.save(try HistoryCheck.voiced(started: started, target: "Third"))
         let third = store.session(id)?.manifest
         app.settings?.toast.runUndo()
-        try await VoiceCheck.waitUntil("Undo reports the newer save") { app.settings?.toast.visibleText?.contains("was kept") == true }
+        try await VoiceCheck.waitUntil("Undo reports the newer save") { app.settings?.toast.visibleText?.contains("not brought back") == true }
         try HistoryCheck.expect(store.session(id)?.manifest == third, "Undo must not write an old manifest over a newer save")
 
         page.delete(id, reopen: false)

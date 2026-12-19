@@ -8,10 +8,10 @@ final class ShotTile: HoverControl {
     let number: Int
 
     @MainActor
-    init(number: Int, width: CGFloat, copy: TileButton, reveal: TileButton, open: @escaping () -> Void) {
+    init(number: Int, width: CGFloat, actions buttons: [TileButton], open: @escaping () -> Void) {
         self.number = number
         thumb = ThumbView(width: width, height: (width * 0.62).rounded())
-        actions = stack([copy, reveal], spacing: 2)
+        actions = stack(buttons, spacing: 2)
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier("screenshot \(number)")
         setAccessibilityRole(.button)
@@ -62,7 +62,7 @@ final class VideoSection {
     private var playerView: AVPlayerView?
     private let url: URL
 
-    init(url: URL, seconds: Double?, width: CGFloat, reveal: @escaping () -> Void) {
+    init(url: URL, seconds: Double?, width: CGFloat, reveal: @escaping () -> Void, delete: @escaping () -> Void) {
         self.url = url
         poster = ThumbView(width: width, height: (width * 0.5625).rounded())
         poster.fills = false
@@ -82,8 +82,8 @@ final class VideoSection {
                           size: 13, color: missing ? Theme.attentionInk : Theme.inkSoft)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let footer = stack([length, spacer, TileButton("Show video in Finder", glyph: .folder, style: .icon, action: reveal)],
-                           spacing: 8)
+        let footer = stack([length, spacer, TileButton("Show video in Finder", glyph: .folder, style: .icon, action: reveal),
+                            TileButton("Delete video", glyph: .trash, style: .danger, action: delete)], spacing: 8)
         view = column([stage, footer], spacing: 8)
         play.isHidden = missing
         play.onPress = { [weak self, weak play] in
@@ -151,6 +151,17 @@ final class SessionDetail {
     }
 
     func update(_ next: StoredSession) {
+        let (shown, now) = (session.manifest, next.manifest)
+        if shown?.screenshots != now?.screenshots { gallery = nil }
+        if shown?.video != now?.video {
+            video?.stop()
+            video = nil
+        }
+        if shown?.voice.map(\.file) != now?.voice.map(\.file) {
+            player?.stop()
+            player = nil
+            bar = nil
+        }
         session = next
         guard let manifest = next.manifest, let keeper else { return }
         for subview in view.subviews { subview.removeFromSuperview() }
@@ -162,16 +173,18 @@ final class SessionDetail {
             parts.append(column([caption("Screenshots"), gallery], spacing: 9))
         }
         if let file = manifest.video {
-            let video = self.video ?? VideoSection(url: next.file(file), seconds: manifest.videoSeconds, width: width) { [weak self] in
+            let video = self.video ?? VideoSection(url: next.file(file), seconds: manifest.videoSeconds, width: width, reveal: { [weak self] in
                 guard let self else { return }
                 app.reveal(self.session.file(file))
-            }
+            }, delete: { [weak self] in self?.remove(.video) })
             self.video = video
             parts.append(column([caption("Video"), video.view], spacing: 9))
         }
         if manifest.hasVoice || !manifest.copiedText.isEmpty { parts.append(textSection(manifest, keeper: keeper)) }
         pin(column(parts, spacing: 26), inside: view)
     }
+
+    private func remove(_ item: SessionItem) { page.remove(item, from: session.id) }
 
     private func navigation() -> NSView {
         let back = TileButton("History", glyph: .left, style: .ghost, height: 30) { [weak page] in page?.backToList() }
@@ -192,9 +205,9 @@ final class SessionDetail {
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let meta = text("\(HistoryPage.day(session.date)), \(HistoryPage.time(session.date))", size: 13.5, color: Theme.inkFaint)
         let titles = stack([title, meta], axis: .vertical, spacing: 4)
-        let copy = TileButton("Copy session", glyph: .copy, style: .primary) { [weak self] in
-            guard let self else { return }
-            if app.copyStored(session) { app.settings?.toast.show("Copied", action: nil, lasts: .seconds(2), perform: nil) }
+        let copy = CopyButton.make("Copy session", style: .primary) { [weak self] in
+            guard let self else { return false }
+            return app.copyStored(session)
         }
         copy.isHidden = !manifest.canCopy
         let folder = TileButton("Show session folder in Finder", glyph: .folder, style: .icon) { [weak self] in
@@ -215,7 +228,7 @@ final class SessionDetail {
         let tileWidth = ((width - gap) / 2).rounded(.down)
         var rows: [NSView] = []
         var current: [NSView] = []
-        for index in manifest.screenshots.indices {
+        for (index, name) in manifest.screenshots.enumerated() {
             let number = index + 1
             let copy = CopyButton.make("Copy image \(number)") { [weak self] in
                 guard let self else { return false }
@@ -225,7 +238,8 @@ final class SessionDetail {
                 guard let self, let url = session.screenshot(index) else { return }
                 app.reveal(url)
             }
-            let tile = ShotTile(number: number, width: tileWidth, copy: copy, reveal: reveal) {}
+            let delete = TileButton("Delete image \(number)", glyph: .trash, style: .danger) { [weak self] in self?.remove(.screenshot(name)) }
+            let tile = ShotTile(number: number, width: tileWidth, actions: [copy, reveal, delete]) {}
             tile.onPress = { [weak self, weak tile] in
                 guard let self else { return }
                 let thumb = tile?.thumb
@@ -268,9 +282,11 @@ final class SessionDetail {
                 return app.copyText(manifest.copiedText)
             })
         }
+        let title = manifest.hasVoice ? "Voice and text" : "Text"
+        actions.append(TileButton("Delete \(title.lowercased())", glyph: .trash, style: .danger) { [weak self] in self?.remove(.words) })
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let top = stack([caption(manifest.hasVoice ? "Voice and text" : "Text"), spacer] + actions, spacing: 8)
+        let top = stack([caption(title), spacer] + actions, spacing: 8)
         var body: [NSView] = []
         if manifest.hasVoice {
             switch audio {

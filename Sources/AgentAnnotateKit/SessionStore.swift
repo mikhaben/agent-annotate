@@ -90,7 +90,7 @@ final class SessionStore: SessionArchive {
         if hidden.contains(id) { savedAgain?(id) }
     }
 
-    private func write<Value: Sendable>(_ work: @escaping @Sendable (URL) throws -> Value) async throws -> Value {
+    func write<Value: Sendable>(_ work: @escaping @Sendable (URL) throws -> Value) async throws -> Value {
         let previous = writing
         let root = root
         let task = Task.detached(priority: .userInitiated) {
@@ -278,7 +278,7 @@ final class SessionStore: SessionArchive {
 
     private struct Version: Decodable { let version: Int }
 
-    private nonisolated static func load(_ folder: URL, created: Date) -> StoredSession {
+    nonisolated static func load(_ folder: URL, created: Date) -> StoredSession {
         let id = folder.lastPathComponent
         let file = folder.appendingPathComponent(SessionManifest.fileName)
         guard let data = try? Data(contentsOf: file) else {
@@ -318,6 +318,21 @@ final class SessionStore: SessionArchive {
         }
         guard files.fileExists(atPath: folder.path) else { return }
         try discard(folder)
+    }
+
+    func contentsChanged(_ id: String) {
+        revisions[id, default: 0] += 1
+        changed?()
+    }
+
+    func discardFile(_ name: String, of id: String) throws {
+        let file = root.appendingPathComponent(id, isDirectory: true).appendingPathComponent(name)
+        guard files.fileExists(atPath: file.path) else { return }
+        do {
+            try discard(file)
+        } catch {
+            throw HistorySaveFailure(reason: "\(name) is out of the session but still in its folder: \(error.localizedDescription)")
+        }
     }
 
     func expired(before cutoff: Date, keeping: Set<String>) -> [StoredSession] {

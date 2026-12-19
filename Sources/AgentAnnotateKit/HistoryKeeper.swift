@@ -144,8 +144,7 @@ final class HistoryKeeper {
     @discardableResult
     func delete(_ id: String) -> Countdown? {
         guard deletions.insert(id).inserted else { return deletionCountdown }
-        jobs.removeValue(forKey: id)?.cancel()
-        transcribing[id] = nil
+        stopTranscribing(id)
         store.hide(id)
         deletionCountdown?.stop()
         let countdown = Countdown(undoWindow) { [weak self] in self?.deletionsDue() }
@@ -220,6 +219,12 @@ extension HistoryKeeper {
         return "\(choice.provider.name) · \(model)"
     }
 
+    func stopTranscribing(_ id: String) {
+        jobs.removeValue(forKey: id)?.cancel()
+        guard transcribing.removeValue(forKey: id) != nil else { return }
+        changed?()
+    }
+
     func transcribeAgain(_ id: String) {
         guard jobs[id] == nil, let session = store.session(id), let manifest = session.manifest else { return }
         if case let .missing(reason) = audio(session) {
@@ -284,7 +289,7 @@ extension HistoryKeeper {
     private func replace(_ id: String, _ previous: SessionManifest, with next: SessionManifest) async -> HistoryNotice {
         do {
             guard try await store.update(id, { $0.replacing(previous, with: next) }) else {
-                return HistoryNotice(text: "This session was saved again while it was transcribing, so the new transcript was not used.",
+                return HistoryNotice(text: "This session changed while it was transcribing, so the new transcript was not used.",
                                      action: "Retry", alert: true, perform: { [weak self] in self?.transcribeAgain(id) })
             }
             return HistoryNotice(text: "Transcript replaced", action: "Undo", perform: { [weak self] in
@@ -300,7 +305,7 @@ extension HistoryKeeper {
             guard let self else { return }
             do {
                 guard try await store.update(id, { $0.replacing(next, with: previous) }) == false else { return }
-                notify?(HistoryNotice(text: "This session was saved again, so its new transcript was kept.", alert: true))
+                notify?(HistoryNotice(text: "This session changed since, so the old transcript was not brought back.", alert: true))
             } catch {
                 notify?(HistoryNotice(text: error.localizedDescription, alert: true))
             }

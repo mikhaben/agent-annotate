@@ -72,15 +72,8 @@ enum CopyButton {
     @MainActor static func make(_ label: String, style: TileButton.Style = .icon, height: CGFloat = Theme.controlHeight,
                                 copy: @escaping () -> Bool) -> TileButton {
         let button = TileButton(label, glyph: .copy, style: style, height: height) {}
-        var reset: Task<Void, Never>?
         button.onPress = { [weak button] in
-            guard copy(), let button else { return }
-            button.glyph = .check
-            reset?.cancel()
-            reset = Task { [weak button] in
-                do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
-                button?.glyph = .copy
-            }
+            if copy() { button?.showCopied() }
         }
         return button
     }
@@ -337,6 +330,20 @@ final class HistoryPage: SettingsPage {
             keeper.undoDeletions()
             refresh()
             if reopen { open(id) }
+        }
+    }
+
+    @discardableResult
+    func remove(_ item: SessionItem, from id: String) -> Task<Void, Never> {
+        if item == .words { keeper?.stopTranscribing(id) }
+        return Task { [weak self] in
+            guard let self, let keeper else { return }
+            do {
+                if case .lastItem = try await keeper.store.remove(item, from: id) { delete(id, reopen: true) }
+            } catch {
+                let reason = (error as? HistorySaveFailure)?.reason ?? error.localizedDescription
+                app.showHistoryNotice(HistoryNotice(text: "Couldn’t finish deleting: \(reason)", alert: true))
+            }
         }
     }
 

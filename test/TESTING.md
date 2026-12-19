@@ -31,12 +31,12 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--voice` | [Voice notes](../docs/features/voice-notes.md) |
 | `--settings` | [Settings](../docs/features/settings.md): General, Links, provider keys, the window and where the menu bar menu opens; [Voice notes](../docs/features/voice-notes.md) provider and model |
 | `--transformations` | [Transformations](../docs/features/transformations.md) |
-| `--toolbar` | The recording toolbar: new screenshots and undo across them in [Capture and marks](../docs/features/capture-and-marks.md), mark layers and drag timings, Clear and the countdowns, fades, the [viewer](../docs/features/history.md) panel, and [Voice](../docs/features/voice-notes.md) switched while recording |
+| `--toolbar` | The recording toolbar: new screenshots and undo across them in [Capture and marks](../docs/features/capture-and-marks.md), mark layers and drag timings, Clear, button states, the countdowns, fades, the [viewer](../docs/features/history.md) panel, and [Voice](../docs/features/voice-notes.md) switched while recording |
 | `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, result focus, Settings pausing, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
 | `--select` | [Capture and marks](../docs/features/capture-and-marks.md) picker: the selection overlay, its keys and bar, last used, remembered choices, permission, display changes, the global actions and the hand over to recording |
 | `--screenshots` | [Capture and marks](../docs/features/capture-and-marks.md) decoded capture budget, [Review and finish](../docs/features/review-and-copy.md) image order, late marks, a failed image, pictures that finish out of order, and Finish, Review and Quit while a picture is made |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
-| `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
+| `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, deleting items, viewer, Transcribe again |
 | `--frames [pen, finish, eraser, laser, voice, video or history]` | Main-thread time per event and frame, described under [Frame times](#frame-times) |
 | `--check-bundle-info <plist> <binary> <icon>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
