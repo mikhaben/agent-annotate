@@ -9,7 +9,8 @@ extension ToolbarCheck {
         ("voice joins a recording", voiceJoins), ("voice gaps", voiceGaps), ("quick toggling", quickToggling),
         ("voice while paused", voiceWhilePaused), ("denied microphone", deniedMicrophone), ("refused key", refusedKey),
         ("voice before Finish", voiceBeforeFinish), ("remembered voice", rememberedVoice), ("no key", noKey),
-        ("keys while drawing", keysStayUnread),
+        ("keys while drawing", keysStayUnread), ("meter motion", meterMotion), ("meter range", meterRange),
+        ("meter on screen", meterOnScreen), ("level of every packet", levelOfEveryPacket), ("meter tells the truth", meterTellsTheTruth),
     ]
 
     static func voiceJoins() async throws {
@@ -203,6 +204,158 @@ extension ToolbarCheck {
         app.keys.submit(.openai)
         await app.keys.verifications[.openai]?.value
         try VoiceCheck.expect(!dock.voice.isHidden && !dock.voice.selected, "Saving a key while recording must bring Voice back, off")
+        app.teardown()
+    }
+
+    private static func tone(_ decibels: Double) -> Float { Float(pow(10, decibels / 20)) }
+
+    private static func show(_ name: String, _ bars: VoiceBars) -> String {
+        name + " " + bars.values.map { String(format: "%.2f", $0) }.joined(separator: " ")
+    }
+
+    static func meterMotion() throws {
+        let frame = 1.0 / 120
+        func frames(_ bars: inout VoiceBars, hearing energy: Double, until done: (VoiceBars) -> Bool) -> (count: Int, largest: Double) {
+            var count = 0
+            var largest = 0.0
+            while !done(bars), count < 240 {
+                if count % 12 == 0 { bars.hear(energy) }
+                let before = bars.values
+                bars.step(frame)
+                largest = max(largest, zip(bars.values, before).map { abs($0 - $1) }.max() ?? 0)
+                count += 1
+            }
+            return (count, largest)
+        }
+        var bars = VoiceBars()
+        let rise = frames(&bars, hearing: 1) { $0.values[2] > 0.9 }
+        _ = frames(&bars, hearing: 1) { $0.values.reduce(0, +) > 3.45 }
+        let fall = frames(&bars, hearing: 0) { $0.values[2] < 0.1 }
+        try VoiceCheck.expect(rise.count <= 18 && rise.largest < 0.2 && fall.largest < 0.1,
+                              "A loud sound must lift the bars within 150 ms without a jump, took \(rise.count) frames, largest step \(rise.largest)")
+        try VoiceCheck.expect(fall.count >= 2 * rise.count && fall.count <= 72,
+                              "The bars must fall softer than they rise and be down within 600 ms, took \(fall.count) frames")
+        let rest = frames(&bars, hearing: 0) { !$0.moving }
+        try VoiceCheck.expect(!bars.moving && rest.count <= 240, show("Silence must bring every bar to a stop, left", bars))
+        bars.hear(1)
+        for _ in 0..<240 { bars.step(frame) }
+        try VoiceCheck.expect(!bars.moving, show("Bars must fall when levels stop coming, left", bars))
+        var slow = VoiceBars()
+        var fast = VoiceBars()
+        slow.hear(0.7)
+        fast.hear(0.7)
+        for _ in 0..<6 { slow.step(1.0 / 60) }
+        for _ in 0..<12 { fast.step(1.0 / 120) }
+        try VoiceCheck.expect(zip(slow.values, fast.values).allSatisfy { abs($0 - $1) < 0.001 },
+                              "The same sound must look the same at 60 and 120 Hz, \(show("60 Hz", slow)), \(show("120 Hz", fast))")
+    }
+
+    static func meterRange() throws {
+        for room in [-65.0, -55, -42] {
+            var range = VoiceRange()
+            let settling = (0..<60).map { range.energy(tone(room + [-2, 1, 2, -1, 0][$0 % 5])) }
+            try VoiceCheck.expect(settling.suffix(20).allSatisfy { $0 == 0 }, "A steady \(room) dB room must leave the bars at rest, got \(settling.suffix(5))")
+            for speech in [max(room + 16, -42), -22] {
+                var spoken: [Double] = []
+                for word in 0..<40 { spoken.append(range.energy(tone(word % 5 == 4 ? room : speech))) }
+                let voiced = spoken.enumerated().filter { $0.offset % 5 != 4 }.map(\.element)
+                try VoiceCheck.expect((voiced.min() ?? 0) * 0.46 * 16 >= 1,
+                                      "Speech at \(speech) dB in a \(room) dB room must move even the shortest bar, got \(voiced.min() ?? 0)")
+                try VoiceCheck.expect(spoken.enumerated().allSatisfy { $0.offset % 5 != 4 || $0.element == 0 }, "The gap between words must rest")
+            }
+        }
+        var range = VoiceRange()
+        try VoiceCheck.expect(range.energy(0) == 0 && range.energy(.nan) == 0 && range.energy(1) == 1, "No signal must read 0 and full scale 1")
+    }
+
+    static func meterOnScreen() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let (app, _, dock, _) = try recording(rig, voice: true)
+        let still = Motion.reduced
+        let accent = app.accent
+        defer {
+            Motion.reduced = still
+            app.chooseAccent(accent)
+            app.teardown()
+        }
+        Motion.reduced = { false }
+        let meter = dock.voice.meter
+        let rest = meter.heights
+        app.dock.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
+        app.dock.orderFrontRegardless()
+        defer { app.dock.orderOut(nil) }
+        dock.setLevel(0.2)
+        try VoiceCheck.expect(meter.running && meter.heights == rest, "A sound must start the motion from rest, not jump")
+        for _ in 0..<30 { meter.advance(1.0 / 120) }
+        try VoiceCheck.expect(zip(meter.heights, rest).allSatisfy { $0 > $1 + 2 } && meter.heights.allSatisfy { $0 <= VoiceMeter.size.height },
+                              "Every bar must follow the sound inside the button, got \(meter.heights)")
+        app.chooseAccent(.pink)
+        app.dock.displayIfNeeded()
+        CATransaction.flush()
+        try VoiceCheck.expect(meter.color == Accent.pink.color.cgColor, "A new accent color must reach the bars")
+        dock.setLevel(0.000_5)
+        for _ in 0..<240 { meter.advance(1.0 / 120) }
+        try VoiceCheck.expect(!meter.running && meter.heights == rest && dock.voice.hearing, "Silence must rest the bars and stop the frame clock")
+        dock.setLevel(0.2)
+        Motion.reduced = { true }
+        app.handle(.pause)
+        try VoiceCheck.expect(!meter.running && meter.isHidden, "Pausing must stop the frame clock")
+        app.handle(.pause)
+        dock.setLevel(0.000_6)
+        let quiet = (meter.heights, meter.opacities)
+        dock.setLevel(0.2)
+        for _ in 0..<30 { meter.advance(1.0 / 120) }
+        try VoiceCheck.expect(meter.heights == quiet.0 && zip(meter.opacities, quiet.1).allSatisfy { $0 > $1 + 0.2 },
+                              "Reduce Motion must hold the bars still and show the level as brightness, got \(meter.heights) and \(meter.opacities)")
+    }
+
+    static func levelOfEveryPacket() async throws {
+        let rig = try VoiceRig(takes: [([], 1_000)])
+        defer { rig.finish() }
+        let (app, _, _, _) = try recording(rig, voice: true)
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        let voice = try JourneyCheck.unwrap(app.voice)
+        var heard: [Float] = []
+        voice.levelChanged = { heard.append(voice.level) }
+        let packets = (1...10).map { Float($0) / 20 }
+        for packet in packets { rig.microphone.speak([Float](repeating: packet, count: 1_600)) }
+        try await VoiceCheck.waitUntil("the last packet's level arrives") { (heard.last ?? 0) > 0.49 }
+        try VoiceCheck.expect(heard.count == packets.count, "Every packet must move the meter, got \(heard.count) of \(packets.count)")
+        app.teardown()
+    }
+
+    static func meterTellsTheTruth() async throws {
+        let rig = try VoiceRig(takes: [([], 1_000), ([], 5_000_000_000)], replies: [.text("One."), .text("Two.")])
+        defer { rig.finish() }
+        let (app, _, dock, _) = try recording(rig, voice: true)
+        func speak() { rig.microphone.speak(speech(0.2, frequency: 0.1)) }
+        func waiting(_ when: String) throws {
+            try VoiceCheck.expect(dock.voice.selected && !dock.voice.hearing && dock.voice.meter.isHidden && dock.voice.level == 0,
+                                  "The meter must not show \(when), level \(dock.voice.level)")
+        }
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        try waiting("before the microphone delivers")
+        speak()
+        try await VoiceCheck.waitUntil("the meter shows") { dock.voice.hearing && !dock.voice.meter.isHidden }
+        app.handle(.pause)
+        try waiting("while paused")
+        app.handle(.pause)
+        try waiting("on Resume until sound arrives")
+        speak()
+        try await VoiceCheck.waitUntil("the meter shows after Resume") { dock.voice.hearing }
+        app.handle(.voice)
+        try VoiceCheck.expect(!dock.voice.selected && !dock.voice.hearing, "Voice off must take the meter away")
+        app.handle(.voice)
+        try await VoiceCheck.waitUntil("a second take starts") { rig.microphone.opened == 2 && rig.microphone.isOpen }
+        try waiting("the level from before Voice was turned off")
+        speak()
+        try await VoiceCheck.waitUntil("the second take is heard") { dock.voice.hearing }
+        try await VoiceCheck.waitUntil("a microphone that stops delivering takes the meter away", seconds: 3) { !dock.voice.hearing }
+        try waiting("once the microphone stopped delivering")
+        rig.microphone.speak([Float](repeating: 0, count: 8_000))
+        try await VoiceCheck.quiet()
+        try waiting("for a muted microphone")
         app.teardown()
     }
 }

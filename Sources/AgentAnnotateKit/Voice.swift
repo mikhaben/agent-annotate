@@ -9,6 +9,8 @@ enum VoiceAudio {
     static let inputQueueSamples = 56_000
     static let sampleRate: Double = 16_000
     static let minimumUploadSamples = Int(sampleRate / 10)
+    static let faintestLevel: Float = 0.000_01
+    static let silenceLimit = Duration.seconds(1)
 }
 
 struct VoiceProblem: Equatable {
@@ -142,6 +144,8 @@ final class VoiceRecorder {
     private var terminals: [TurnID: Terminal] = [:]
     private var missing: String?
     private var usedKey = ""
+    private var heardAt: ContinuousClock.Instant?
+    private var silenceWatch: Task<Void, Never>?
     private var changeWaiters: [CheckedContinuation<Void, Never>] = []
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var settleWaiters: [CheckedContinuation<Void, Never>] = []
@@ -151,6 +155,7 @@ final class VoiceRecorder {
         self.services = services
         var policy = SessionPolicy()
         policy.retainTakeAudio = true
+        policy.levelEventInterval = 0
         policy.maxTakeSeconds = services.maxTakeSeconds
         self.policy = policy
     }
@@ -184,6 +189,7 @@ final class VoiceRecorder {
         guard !closed, next != mode else { return }
         let gateWasOpen = mode == .recording
         mode = next
+        if next != .recording { hush() }
         if next == .recording, inputFailure != nil {
             inputFailure = nil
             changed?()
@@ -280,6 +286,7 @@ final class VoiceRecorder {
         guard !closed else { return }
         closed = true
         mode = .stopped
+        silenceWatch?.cancel()
         for take in takes {
             take.job?.cancel()
             take.samples = []
@@ -489,13 +496,41 @@ final class VoiceRecorder {
         case let .capabilityMissing(module, command):
             missing = "\(module.rawValue) for \(command)"
         case let .audioLevel(rms, _, .capture):
-            level = mode == .recording ? rms : 0
-            levelChanged?()
+            hear(rms)
             return
         default:
             break
         }
         wake()
+    }
+
+    private func hear(_ rms: Float) {
+        guard mode == .recording else { return }
+        if rms > 0 {
+            heardAt = .now
+            watchForSilence()
+        }
+        guard heardAt != nil else { return }
+        level = max(rms, VoiceAudio.faintestLevel)
+        levelChanged?()
+    }
+
+    private func hush() {
+        heardAt = nil
+        guard level > 0 else { return }
+        level = 0
+        levelChanged?()
+    }
+
+    private func watchForSilence() {
+        guard silenceWatch == nil else { return }
+        silenceWatch = Task { [weak self] in
+            while let due = self?.heardAt?.advanced(by: VoiceAudio.silenceLimit), due > .now {
+                do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
+            }
+            self?.silenceWatch = nil
+            self?.hush()
+        }
     }
 
     private func waitForEvent(_ ready: () -> Bool) async {
