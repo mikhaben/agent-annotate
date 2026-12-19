@@ -65,19 +65,21 @@ extension AnnotateApp {
         defer { rig.finish() }
         let app = rig.app(voice: false)
         let page = try SettingsCheck.providers(app)
-        guard let window = app.settings?.window as? NSPanel else {
-            throw VoiceFailure(message: "Settings must be a panel, which can take the keyboard while another app is active")
-        }
-        try VoiceCheck.expect(window.styleMask.contains(.nonactivatingPanel) && window.canBecomeKey && window.canBecomeMain
-                              && !window.becomesKeyOnlyIfNeeded && window.collectionBehavior.contains([.moveToActiveSpace, .fullScreenAuxiliary]),
-                              "Settings must take the keyboard in the Space the user is in, also over a full-screen app")
-        try VoiceCheck.expect(!window.hidesOnDeactivate && !window.isFloatingPanel && window.level == .normal,
-                              "Settings must stay when another app is clicked, and must not float above it")
+        guard let window = app.settings?.window else { throw VoiceFailure(message: "Settings did not open") }
+        try VoiceCheck.expect(!(window is NSPanel) && window.styleMask.contains(.titled) && rig.inDock
+                              && window.collectionBehavior.contains([.moveToActiveSpace, .fullScreenAuxiliary]),
+                              "Settings must be an ordinary window with a Dock icon, in the Space the user is in, also over a full-screen app")
         try VoiceCheck.expect(window.level == .normal && window.sharingType != .none,
                               "Settings must be an ordinary shareable window, or the picker can't offer it and screenshots leave it out")
-        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton].map { window.standardWindowButton($0) }
-        try VoiceCheck.expect(window.styleMask.isSuperset(of: [.closable, .miniaturizable]) && buttons.allSatisfy { $0?.isHidden == false },
-                              "Settings must offer Close and Minimise")
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map { window.standardWindowButton($0) }
+        try VoiceCheck.expect(window.styleMask.isSuperset(of: [.closable, .miniaturizable]) && buttons.allSatisfy { $0?.isHidden == false && $0?.isEnabled == true },
+                              "Close, Minimize and Zoom must all work")
+        window.setContentSize(CGSize(width: SettingsWindow.size.width, height: 900))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let scroll = VoiceCheck.subviews(of: try JourneyCheck.unwrap(window.contentView)).compactMap { $0 as? NSScrollView }.map(\.frame.height).max()
+        try VoiceCheck.expect(scroll == 900, "A taller window must show more of the page, got \(scroll ?? 0)")
+        try VoiceCheck.expect(!app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true) && app.picker == nil,
+                              "The Dock icon must bring Settings back, not open the picker")
         try VoiceCheck.expect(window.accessibilityRole() == .window && window.accessibilitySubrole() == .standardWindow,
                               "VoiceOver must see an ordinary window, got \(String(describing: window.accessibilitySubrole()))")
 
@@ -114,7 +116,7 @@ extension AnnotateApp {
         for (key, code) in [("c", 8), ("x", 7), ("v", 9)] { _ = try press(key, code) }
         try VoiceCheck.expect(recorder.edits == ["copy", "cut", "paste"], "⌘C, ⌘X and ⌘V must reach the text, got \(recorder.edits)")
         recorder.removeFromSuperview()
-        try VoiceCheck.expect(try press("w", 13) && app.settings == nil, "⌘W must close Settings")
+        try VoiceCheck.expect(try press("w", 13) && app.settings == nil && !rig.inDock, "⌘W must close Settings and take its Dock icon away")
 
         let alert = NSAlert().window
         WindowFront.prepare(alert)

@@ -17,11 +17,13 @@ extension AnnotateApp {
                 self?.pendingVoice = false
                 self?.settings?.toast.dismiss()
                 self?.settings = nil
+                self?.environment.showInDock(false)
             }
             settings.window.center()
             self.settings = settings
         }
         if let section { settings.show(section) }
+        environment.showInDock(true)
         environment.presentWindow(settings.window)
     }
 
@@ -132,12 +134,25 @@ extension AnnotateApp {
             item.keyEquivalentModifierMask = command.modifiers
             edit.addItem(item)
         }
+        let app = NSMenu(title: "Annotate")
+        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Annotate", action: #selector(NSApplication.hide), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications), keyEquivalent: "h")
+            .keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Annotate", action: #selector(quit), keyEquivalent: "q")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom), keyEquivalent: "")
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Annotate", action: nil, keyEquivalent: ""))
-        menu.items[0].submenu = NSMenu(title: "Annotate")
-        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
-        editItem.submenu = edit
-        menu.addItem(editItem)
+        for submenu in [app, edit, window] {
+            let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            menu.addItem(item)
+        }
         return menu
     }
 

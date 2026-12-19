@@ -210,6 +210,8 @@ final class ShortcutsPage: SettingsPage {
         if recording != nil { stop() }
     }
 
+    func lostKeyboard() { leave() }
+
     func start(_ command: Command, taken: KeyCombo? = nil) {
         if recording != nil { stop() }
         var next = ShortcutRecording(command: command)

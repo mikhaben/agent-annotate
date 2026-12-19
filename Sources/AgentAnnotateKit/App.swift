@@ -130,6 +130,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let settings {
+            settings.window.makeKeyAndOrderFront(nil)
+            return false
+        }
         openPicker()
         return true
     }

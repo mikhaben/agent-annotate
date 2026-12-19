@@ -315,6 +315,7 @@ final class VoiceRig {
     var verify: (Provider, String) -> KeyCheck = { _, _ in .valid }
     var holdingVerification = false
     var holdingShots = false
+    var inDock = false
     let hotKeys = FakeHotKeys()
     var textRequests: [URLRequest] = []
     var textCancelled = 0
@@ -438,7 +439,8 @@ final class VoiceRig {
         }, sendText: { [weak self] request in
             guard let self else { throw CancellationError() }
             return try await self.answer(request)
-        }, services: services, defaults: defaults, presentWindow: { _ in }, windows: { [unowned self] in windows },
+        }, services: services, defaults: defaults, presentWindow: { _ in },
+        showInDock: { [weak self] in self?.inDock = $0 }, windows: { [unowned self] in windows },
            targetFrame: { [unowned self] target in
                if let targetFrame { return try targetFrame(target) }
                switch target {

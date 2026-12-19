@@ -180,6 +180,9 @@ extension AnnotateApp {
 
     private static func checkEditMenu() throws {
         let menu = AnnotateApp.makeMainMenu()
+        let keys = [0, 2].map { menu.items[$0].submenu?.items.filter { !$0.keyEquivalent.isEmpty }.map(\.keyEquivalent) ?? [] }
+        try VoiceCheck.expect(menu.items.map(\.title) == ["Annotate", "Edit", "Window"] && keys == [[",", "h", "h", "q"], ["w", "m"]],
+                              "While Settings is open the menu bar must work like any app's, got \(keys)")
         let edit = menu.items.first { $0.title == "Edit" }?.submenu?.items.filter { !$0.isSeparatorItem } ?? []
         let shown = edit.map { "\($0.title) \($0.action.map(NSStringFromSelector) ?? "") \($0.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")⌘\($0.keyEquivalent)" }
         try VoiceCheck.expect(menu.items.first?.title != "Edit" && edit.allSatisfy { $0.target == nil }

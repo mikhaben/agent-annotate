@@ -16,8 +16,21 @@ enum WindowFront {
     static func bring(_ window: NSWindow) {
         prepare(window)
         NSApp.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.orderFrontRegardless()
         window.makeKey()
+    }
+
+    static func showInDock(_ shows: Bool) {
+        NSApp.setActivationPolicy(shows ? .regular : .accessory)
+        guard shows else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !NSApp.isActive, NSApp.activationPolicy() == .regular else { return }
+            let opening = NSWorkspace.OpenConfiguration()
+            opening.activates = true
+            _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: opening)
+        }
     }
 }
 
@@ -29,6 +42,7 @@ struct AppEnvironment {
     var services: VoiceServices
     var defaults: UserDefaults
     var presentWindow: (NSWindow) -> Void
+    var showInDock: (Bool) -> Void
     var windows: () -> [WindowChoice]
     var targetFrame: (CaptureTarget) throws -> CGRect
     var screenAccess: () -> Bool
@@ -59,6 +73,7 @@ struct AppEnvironment {
             services: .live,
             defaults: .standard,
             presentWindow: { WindowFront.bring($0) },
+            showInDock: { WindowFront.showInDock($0) },
             windows: { NativeCapture().windowChoices() },
             targetFrame: { try NativeCapture().currentFrame($0) },
             screenAccess: { CGPreflightScreenCaptureAccess() },

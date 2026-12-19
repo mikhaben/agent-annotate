@@ -196,6 +196,8 @@ final class HistoryPage: SettingsPage {
         closeDetail()
     }
 
+    func lostKeyboard() { if app.viewer?.isOpen == true { detail?.pause() } }
+
     private func render(unavailable: Bool) {
         for view in content.subviews { view.removeFromSuperview() }
         list = nil
@@ -367,7 +369,8 @@ final class HistoryPage: SettingsPage {
             guard detail == nil, let selected else { return false }
             open(selected)
         case kVK_Escape:
-            if detail != nil { backToList() } else { app.settings?.window.performClose(nil) }
+            guard detail != nil else { return false }
+            backToList()
         default: return false
         }
         return true

@@ -18,7 +18,7 @@ Every finished session is kept on this Mac so the user can look at it again, cop
 ## How a user gets there
 
 - `Settings…` → `History`, the first sidebar item; `Kept 30 days` at the top right opens General.
-- Rows by accessibility label: `session <id>` opens it, `Copy session from <time>`, `Delete session from <time>`; a session with nothing to copy has only Delete. ↑ ↓ move the selection, Return opens, Esc returns to the list.
+- Rows by accessibility label: `session <id>` opens it, `Copy session from <time>`, `Delete session from <time>`; a session with nothing to copy has only Delete. ↑ ↓ move the selection, Return opens, Esc returns from a session to the list.
 - Detail: `History` (back), `Newer session`, `Older session`, `Copy session`, `Show session folder in Finder`, `Delete session`, `screenshot <n>`, `Copy image <n>`, `Show image <n> in Finder`, `Delete image <n>`, `Delete video`, `Delete voice and text` or `Delete text`, `Show image <n>` (the numbered chip), `Play`, `Position`, `Copy text`, `Transcribe again`.
 - Toast: `Undo`, `Retry` or `Open Providers`, and `Dismiss` on an alert.
 - Viewer: `Back`, `Forward`, `Copy image`, `Show in Finder`, `Transcribe again`, `Close`; Space plays or pauses.
@@ -31,7 +31,7 @@ Every finished session is kept on this Mac so the user can look at it again, cop
 - [SessionItem](../../Sources/AgentAnnotateKit/SessionItems.swift#L3): what can be deleted from a session and what follows it.
 - [SessionAudio](../../Sources/AgentAnnotateKit/SessionAudio.swift#L8): AAC encoding and decoding of voice takes.
 - [HistoryKeeper](../../Sources/AgentAnnotateKit/HistoryKeeper.swift#L12): retention, pinning open sessions, delete with Undo, and [transcribeAgain](../../Sources/AgentAnnotateKit/HistoryKeeper.swift#L228).
-- [HistoryPage](../../Sources/AgentAnnotateKit/HistoryPage.swift#L131) and [SessionDetail](../../Sources/AgentAnnotateKit/SessionDetail.swift#L127): the list and the session page. [HistoryList](../../Sources/AgentAnnotateKit/HistoryList.swift#L3) places the rows and mounts those in view.
+- [HistoryPage](../../Sources/AgentAnnotateKit/HistoryPage.swift#L131) and [SessionDetail](../../Sources/AgentAnnotateKit/SessionDetail.swift#L129): the list and the session page. [HistoryList](../../Sources/AgentAnnotateKit/HistoryList.swift#L3) places the rows and mounts those in view.
 - [SessionViewer](../../Sources/AgentAnnotateKit/Viewer.swift#L12), [SessionPlayer](../../Sources/AgentAnnotateKit/SessionPlayer.swift#L5) and [AudioTimeline](../../Sources/AgentAnnotateKit/SessionPlayer.swift#L124): the viewer, voice playback and the audio-to-screenshot mapping.
 - [AnnotateApp.installHistory](../../Sources/AgentAnnotateKit/HistoryApp.swift#L20): wiring at launch, notices, copy and reveal.
 

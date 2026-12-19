@@ -31,10 +31,12 @@ protocol SettingsPage: AnyObject {
     var view: NSView { get }
     func refresh()
     func leave()
+    func lostKeyboard()
 }
 
 extension SettingsPage {
     func leave() {}
+    func lostKeyboard() {}
 }
 
 final class NavItem: HoverControl {
@@ -70,9 +72,7 @@ final class NavItem: HoverControl {
     }
 }
 
-final class SettingsPanel: NSPanel {
-    override var canBecomeMain: Bool { true }
-
+final class SettingsFrame: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -89,6 +89,7 @@ final class SettingsPanel: NSPanel {
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     static let size = CGSize(width: 920, height: 650)
+    private static let shortest: CGFloat = 420
     static let sectionDefaultsKey = "settingsSection"
 
     let window: NSWindow
@@ -105,8 +106,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         self.app = app
         section = app.environment.defaults.string(forKey: Self.sectionDefaultsKey)
             .flatMap(SettingsSection.init(rawValue:)) ?? .general
-        window = SettingsPanel(contentRect: CGRect(origin: .zero, size: Self.size),
-                               styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .nonactivatingPanel],
+        window = SettingsFrame(contentRect: CGRect(origin: .zero, size: Self.size),
+                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                backing: .buffered, defer: false)
         var items: [NavItem] = []
         let choose: (SettingsSection) -> Void = { [weak app] section in app?.settings?.show(section) }
@@ -122,23 +123,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window.backgroundColor = Theme.pane
         window.isReleasedWhenClosed = false
         WindowFront.prepare(window)
-        window.setAccessibilitySubrole(.standardWindow)
         window.delegate = self
         window.contentView = makeContent()
+        window.contentMinSize = CGSize(width: Self.size.width, height: Self.shortest)
+        window.contentMaxSize = CGSize(width: Self.size.width, height: .greatestFiniteMagnitude)
         show(section)
     }
 
     private func makeContent() -> NSView {
         let content = Surface(fill: Theme.pane, radius: 0)
+        content.translatesAutoresizingMaskIntoConstraints = true
+        content.frame.size = Self.size
         let sidebar = Surface(fill: Theme.sidebar, radius: 0)
         let line = Surface(fill: Theme.sidebarLine, radius: 0)
-        let icon = NSImageView(image: NSApp.applicationIconImage ?? NSImage())
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        let identity = stack([icon, text("Annotate", weight: .semibold)], spacing: 11)
-        let nav = column([identity, column(navItems, spacing: 3)], spacing: 18)
-        identity.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 0)
+        let nav = column(navItems, spacing: 3)
         sidebar.addSubview(nav)
         sidebar.addSubview(line)
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -177,8 +175,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             toast.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             toast.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -22),
         ])
-        content.widthAnchor.constraint(equalToConstant: Self.size.width).isActive = true
-        content.heightAnchor.constraint(equalToConstant: Self.size.height).isActive = true
         return content
     }
 
@@ -225,7 +221,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { refresh() }
 
-    func windowDidResignKey(_ notification: Notification) { page?.leave() }
+    func windowDidResignKey(_ notification: Notification) { page?.lostKeyboard() }
 
     func windowWillClose(_ notification: Notification) {
         page?.leave()

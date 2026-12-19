@@ -117,8 +117,10 @@ final class VideoSection {
         view.player?.play()
     }
 
+    func pause() { playerView?.player?.pause() }
+
     func stop() {
-        playerView?.player?.pause()
+        pause()
         playerView?.player = nil
     }
 }
@@ -144,6 +146,11 @@ final class SessionDetail {
     }
 
     var keeper: HistoryKeeper? { app.history }
+
+    func pause() {
+        player?.pause()
+        video?.pause()
+    }
 
     func leave() {
         player?.stop()
