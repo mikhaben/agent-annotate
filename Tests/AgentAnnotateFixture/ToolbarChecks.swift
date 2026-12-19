@@ -275,7 +275,7 @@ enum ToolbarCheck {
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 30, y: 10))
         try VoiceCheck.expect(session.savingMark && session.visibleMarks.count == 1, "A stroke must stay on screen while its screenshot saves")
-        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: dock.tools).isEnabled && (try VoiceCheck.button("Undo", in: dock.tools).isEnabled),
+        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: dock.view).isEnabled && (try VoiceCheck.button("Undo", in: dock.view).isEnabled),
                               "The toolbar must not blink off while a mark saves")
         app.handle(.undo)
         rig.releaseShots()

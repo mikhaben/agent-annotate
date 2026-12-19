@@ -47,7 +47,7 @@ final class FrameStage {
     }
 
     func meter() -> FrameMeter {
-        let meter = FrameMeter([overlay.panel, app.dock, app.rail])
+        let meter = FrameMeter([overlay.panel, app.dock])
         meter.settle()
         return meter
     }

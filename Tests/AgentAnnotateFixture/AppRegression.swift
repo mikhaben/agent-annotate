@@ -138,11 +138,11 @@ extension AnnotateApp {
         let cleared = try await sampleSession()
         let clearedDock = app.attachFixture(cleared)
         app.handle(.tool(.eraser))
-        try clearMarks(in: clearedDock.tools)
+        try clearMarks(in: clearedDock.view)
         try expect(cleared.marks.count == 0 && clearedDock.noticeText == nil, "Clear must work without a notice")
-        try button("Undo", in: clearedDock.tools).performClick(nil)
+        try button("Undo", in: clearedDock.view).performClick(nil)
         try expect(cleared.marks.count == 1 && cleared.screenshotCount == 1, "Undo must bring the cleared marks back")
-        try clearMarks(in: clearedDock.tools)
+        try clearMarks(in: clearedDock.view)
         let count = pasteboard.changeCount
         try expect(try app.key(enter()) && app.session === cleared && pasteboard.changeCount == count
                    && app.landing == nil && clearedDock.noticeText == "Nothing captured yet",
@@ -453,7 +453,7 @@ extension AnnotateApp {
         let (tool, marks) = (session.tool, session.marksOnScreen)
         for label in ["Arrow", "Clear marks on this screen", "Pause"] {
             try expect(app.key(event) && app.askingDiscard, "5 · Escape must ask again")
-            try button(label, in: label == "Pause" ? recording.view : recording.tools).performClick(nil)
+            try button(label, in: recording.view).performClick(nil)
             try expect(!app.askingDiscard && session.tool == tool && session.marksOnScreen == marks && session.phase == .recording,
                        "5 · \(label) while asking must only keep the session")
         }

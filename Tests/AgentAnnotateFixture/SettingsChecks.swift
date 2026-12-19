@@ -310,7 +310,7 @@ extension AnnotateApp {
             if (session.phase == .paused) != (name == "paused") { session.togglePause(keepsScreenshot: true) }
             session.select(name == "eraser" ? .eraser : .pen, at: session.frame)
             dock.update(session, state: state)
-            try place(dock.view, rail: dock.tools, in: frame, to: directory + "/dock-\(name).png")
+            try place(dock.view, in: frame, to: directory + "/dock-\(name).png")
         }
         let results: [(String, Notice)] = [
             ("copied", Notice(text: "Copied 2 screenshots and notes", kind: .done,
@@ -368,9 +368,8 @@ extension AnnotateApp {
                               "A selected picker or review button must use the mint selection, got \(selected)")
     }
 
-    private static func place(_ view: NSView, rail: NSView? = nil, in frame: CGRect, to path: String) throws {
+    private static func place(_ view: NSView, in frame: CGRect, to path: String) throws {
         let scene = DockFixtureBackdrop(frame: frame)
-        if let rail { scene.addRail(rail) }
         let fit = view.fittingSize
         view.frame = CGRect(x: round(frame.midX - fit.width / 2), y: 26, width: fit.width, height: fit.height)
         scene.addSubview(view)

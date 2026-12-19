@@ -136,7 +136,6 @@ final class VoiceButton: ToolbarButton {
 @MainActor
 final class RecordingDock {
     let view: NSView
-    let tools: NSView
     let captures: CaptureStackButton
     let voice: VoiceButton
     var resized: (() -> Void)?
@@ -167,15 +166,11 @@ final class RecordingDock {
         finish = ToolbarButton("Finish", glyph: .check, go: true) { action(.finish) }
         clear = ToolbarButton("Clear marks on this screen", glyph: .trash) { action(.clear) }
         let insets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
-        let palette = stack([pointer, toolbarDivider(.horizontal)] + shapes
-                            + [eraser, toolbarDivider(.horizontal), undo, redo, clear],
-                            axis: .vertical, spacing: 3, alignment: .centerX)
-        tools = Frost(palette, radius: Theme.toolbarRadius, insets: insets)
-        let buttons = horizontal([captures, add, toolbarDivider(), voice, pause, toolbarDivider(), cancel, finish])
-        let bar = stack([notice, Frost(buttons, radius: Theme.toolbarRadius, insets: insets)],
-                        axis: .vertical, spacing: 10, alignment: .centerX)
+        let tools = horizontal([pointer, toolbarDivider()] + shapes + [eraser, toolbarDivider(), undo, redo, clear])
+        let controls = horizontal([captures, add, toolbarDivider(), voice, pause, toolbarDivider(), cancel, finish])
+        let bars = horizontal([tools, controls].map { Frost($0, radius: Theme.toolbarRadius, insets: insets) }, spacing: 12)
+        view = stack([notice, bars], axis: .vertical, spacing: 10, alignment: .centerX)
         notice.widthAnchor.constraint(lessThanOrEqualToConstant: 840).isActive = true
-        view = bar
         notice.left = { [weak self] in self?.resized?() }
     }
 

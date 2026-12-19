@@ -69,9 +69,9 @@ private final class Fixtures {
         dock.update(session, state: DockState())
         overlay.update(session)
         try require(!overlay.panel.ignoresMouseEvents && session.tool == .pen, "A new capture starts with the pen armed")
-        try click("Use the app", in: dock.tools)
+        try click("Use the app", in: dock.view)
         try require(overlay.panel.ignoresMouseEvents, "The pointer tool must pass clicks to the app")
-        try click("Pen", in: dock.tools)
+        try click("Pen", in: dock.view)
         try require(!overlay.panel.ignoresMouseEvents, "An armed annotation tool must accept a gesture")
         overlay.canvas.start?(inner)
         overlay.canvas.move?(penEnd)
@@ -82,14 +82,14 @@ private final class Fixtures {
 
         current = second
         session.newScreenshot()
-        try click("Arrow", in: dock.tools)
+        try click("Arrow", in: dock.view)
         overlay.canvas.start?(inner)
         overlay.canvas.move?(arrowEnd)
         overlay.canvas.end?(arrowEnd)
         await session.pendingMark?.value
         try require(session.marks.count == 2, "Two marks must survive on two distinct scenes")
 
-        try click("Eraser", in: dock.tools)
+        try click("Eraser", in: dock.view)
         overlay.canvas.start?(inner)
         overlay.canvas.end?(inner)
         try require(!overlay.panel.ignoresMouseEvents && session.tool == .eraser, "The eraser must stay armed")
@@ -98,13 +98,13 @@ private final class Fixtures {
         try require(session.reviewImages.count == 1 && requests == 2, "Erasing the last mark removes its scene without recapturing pixels")
         try require(tryImage(session.reviewImages.first, x: 8, y: 8)[2] > 160, "The older blue scene must survive")
         session.resume()
-        try click("Undo", in: dock.tools)
-        try click("Redo", in: dock.tools)
+        try click("Undo", in: dock.view)
+        try click("Redo", in: dock.view)
         try click("Captures", in: dock.view)
         if let reviewError { throw reviewError }
         try require(session.reviewImages.count == 1, "Redo must remove the reintroduced scene again")
         session.resume()
-        try click("Undo", in: dock.tools)
+        try click("Undo", in: dock.view)
         session.text = "Move the date closer to Today."
         try click("Captures", in: dock.view)
         if let reviewError { throw reviewError }
@@ -191,11 +191,9 @@ private final class Fixtures {
         let fit = dock.view.fittingSize
         dock.view.frame = CGRect(x: round(frame.midX - fit.width / 2), y: 26, width: fit.width, height: fit.height)
         scene.addSubview(dock.view)
-        scene.addRail(dock.tools)
         scene.layoutSubtreeIfNeeded()
-        let rail = dock.tools.frame.size
-        try require(fit.width >= 260 && fit.width < 420 && fit.height == 49 && rail.width == 49 && rail.height < frame.height,
-                    "The bar and the rail must fit the approved control scale, got \(fit) and \(rail)")
+        try require(fit.width >= 600 && fit.width < 800 && fit.height == 49,
+                    "Both bars must fit the approved control scale, got \(fit)")
         guard let bitmap = scene.bitmapImageRepForCachingDisplay(in: frame) else {
             throw FixtureFailure.check("Offscreen AppKit rendering could not create a bitmap")
         }
@@ -256,12 +254,6 @@ private final class Fixtures {
 
 @MainActor
 final class DockFixtureBackdrop: NSView {
-    func addRail(_ rail: NSView) {
-        let fit = rail.fittingSize
-        rail.frame = CGRect(x: 22, y: round(bounds.midY - fit.height / 2), width: fit.width, height: fit.height)
-        addSubview(rail)
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         let sky = NSGradient(starting: NSColor(srgbRed: 0.62, green: 0.82, blue: 0.86, alpha: 1),
                              ending: NSColor(srgbRed: 1, green: 0.84, blue: 0.63, alpha: 1))

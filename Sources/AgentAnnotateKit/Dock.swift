@@ -157,9 +157,7 @@ final class OverlayPanel: NSPanel {
     var shortcut: ((NSEvent) -> Bool)?
     var keyUp: ((NSEvent) -> Bool)?
     var becameKey: (() -> Void)?
-    var pressed: (() -> Void)?
     var allowsKey = true
-    var companion: OverlayPanel?
 
     init(frame: CGRect = .zero) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
@@ -174,31 +172,10 @@ final class OverlayPanel: NSPanel {
         allowsToolTipsWhenApplicationIsInactive = true
     }
 
-    override func makeKeyAndOrderFront(_ sender: Any?) {
-        super.makeKeyAndOrderFront(sender)
-        showCompanion()
-    }
-
-    override func orderFrontRegardless() {
-        super.orderFrontRegardless()
-        showCompanion()
-    }
-
-    override func orderOut(_ sender: Any?) {
-        companion?.orderOut(sender)
-        super.orderOut(sender)
-    }
-
-    func showCompanion() {
-        guard let companion, companion.contentView != nil else { return }
-        companion.orderFrontRegardless()
-    }
-
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown { pressed?() }
         if event.type == .keyDown, shortcut?(event) == true { return }
         if event.type == .keyUp, keyUp?(event) == true { return }
         super.sendEvent(event)
