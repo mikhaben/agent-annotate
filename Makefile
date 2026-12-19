@@ -13,6 +13,7 @@ all: bundle
 bundle: app-binary $(ICON) Sources/Info.plist
 	@identity=$$(security find-identity -v -p codesigning | awk '/"Apple Development:/ && !found { print $$2; found = 1 }'); \
 		if test -z "$$identity"; then echo 'No Apple Development signing identity: signing ad hoc, so macOS asks for screen and microphone access again after each rebuild.' >&2; identity=-; fi; \
+		rm -rf "$(APP)" && \
 		mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" && \
 		cp "$(ICON)" "$(APP)/Contents/Resources/AppIcon.icns" && \
 		cp "$(APP_BINARY)" "$(APP)/Contents/MacOS/agent-annotate" && \
