@@ -12,7 +12,9 @@ struct DockState {
     var voice = false
     var level: Float = 0
     var notice: Notice?
-    var busy = false
+    var waiting: String?
+
+    var busy: Bool { waiting != nil }
 }
 
 final class CaptureStackButton: ToolbarButton {
@@ -181,7 +183,7 @@ final class RecordingDock {
     var noticeKind: NoticePill.Kind { notice.kind }
     var noticeActions: [String] { notice.actionTitles }
     var shownNotice: Notice? { notice.shown }
-    var noticeCountdown: String? { notice.countdown.shown }
+    var waiting: String? { finish.waiting ? finish.toolTip : nil }
     var offersClear: Bool { clear.isEnabled }
 
     func setShortcuts(_ shortcuts: Shortcuts) {
@@ -201,11 +203,13 @@ final class RecordingDock {
         voice.toolTip = voice.selected ? voiceTips.off : voiceTips.on
         pause.toolTip = tip(.pause)
         cancel.toolTip = tip(.disarm)
-        finish.toolTip = tip(.copy, "Finish")
+        finishTip = tip(.copy, "Finish")
+        finish.toolTip = finishTip
     }
 
     var offersVoice = false
     private var shownRevision: Int?
+    private var finishTip = "Finish"
     private var voiceTips = (on: "Turn voice on", off: "Turn voice off")
 
     func update(_ session: CaptureSession, state: DockState) {
@@ -230,13 +234,17 @@ final class RecordingDock {
         captures.videoTime = state.video ? Self.clock(state.videoSeconds) : nil
         voice.isHidden = !state.voiceAvailable
         voice.selected = state.voice
+        voice.stopped = !state.voice
         voice.toolTip = state.voice ? voiceTips.off : voiceTips.on
         voice.isEnabled = !state.busy
         voice.level = recording ? state.level : 0
         voice.listening = recording
         finish.isEnabled = !state.busy
+        finish.waiting = state.busy
+        finish.toolTip = state.waiting ?? finishTip
+        finish.setAccessibilityLabel(state.waiting ?? "Finish")
         pause.glyph = recording ? .pause : .play
-        pause.selected = !recording
+        pause.stopped = !recording
         pause.setAccessibilityLabel(recording ? "Pause" : "Resume recording")
         pause.isEnabled = !state.busy
     }

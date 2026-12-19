@@ -316,6 +316,7 @@ final class CaptureSession {
         shots.holds(scene, size: frame.size, on: target)
     }
 
+    @discardableResult
     func clearScreen() -> Int {
         guard phase == .recording, !savingMark, let displayedScene else { return 0 }
         let cleared = marksOnScreen

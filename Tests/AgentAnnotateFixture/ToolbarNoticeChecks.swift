@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 @MainActor
 extension ToolbarCheck {
     static let noticeChecks: [(String, @MainActor () async throws -> Void)] = [
-        ("Clear marks", clearMarks), ("two bars", twoBars), ("countdowns", countdowns), ("removed screenshot", removedScreenshot),
+        ("Clear marks", clearMarks), ("two bars", twoBars), ("quiet states", quietStates), ("countdowns", countdowns), ("removed screenshot", removedScreenshot),
         ("preview size", previewSize), ("preview closes", previewCloses),
         ("preview opens from its thumbnail", previewFlies), ("fades", fades), ("nothing typed", nothingTyped),
     ]
@@ -21,26 +21,41 @@ extension ToolbarCheck {
         try VoiceCheck.expect(clear.isEnabled && clear.toolTip == "Clear marks on this screen" && dock.noticeText == nil,
                               "Clear must work with any tool once marks are on screen")
         clear.performClick(nil)
-        try VoiceCheck.expect(session.marks.count == 0 && !dock.offersClear && dock.noticeText == "Cleared 2 marks"
-                              && dock.noticeActions == ["Undo"] && dock.noticeCountdown == "5",
-                              "Clearing must say how many marks went and count down from 5, got \(dock.noticeText ?? "nil") \(dock.noticeCountdown ?? "nil")")
+        let undo = try VoiceCheck.button("Undo", in: dock.tools)
+        try VoiceCheck.expect(session.marks.count == 0 && !dock.offersClear && dock.noticeText == nil && undo.isEnabled,
+                              "Clearing must leave only Undo to bring the marks back, got \(dock.noticeText ?? "nil")")
         let fresh = RecordingDock(video: false) { _ in }
-        fresh.update(session, state: DockState(notice: Notice(text: "Cleared 2 marks", actions: dock.shownNotice?.actions ?? [],
-                                                                countdown: Countdown {})))
+        fresh.update(session, state: DockState(notice: Notice(text: "Discard 1 screenshot?", actions: [NoticeAction(title: "Keep") {}])))
         fresh.view.frame = CGRect(origin: .zero, size: fresh.view.fittingSize)
         fresh.view.layoutSubtreeIfNeeded()
         let width = try JourneyCheck.unwrap(VoiceCheck.subviews(of: fresh.view).compactMap { $0 as? NoticePill }.first).bounds.width
         try VoiceCheck.expect(width + 20 < fresh.view.bounds.width, "The notice must hug its words, got \(width) wide in \(fresh.view.bounds.width)")
-        try await VoiceCheck.waitUntil("the countdown reaches 4", seconds: 3) { dock.noticeCountdown == "4" }
-        app.undoClear()
-        try VoiceCheck.expect(session.marks.count == 2 && session.visibleMarks.count == 2 && dock.noticeText == nil, "Undo must bring both marks back")
-        app.clearScreen()
-        app.handle(.tool(.pen))
-        await line(session, y: 180)
-        try VoiceCheck.expect(dock.noticeText == nil, "A new mark must end the notice, so its Undo can't take the wrong one")
-        app.clearScreen()
-        try await VoiceCheck.waitUntil("the notice leaves after the countdown", seconds: 8) { dock.noticeText == nil }
-        try VoiceCheck.expect(session.marks.count == 0 && app.cleared == nil, "The marks must stay cleared")
+        undo.performClick(nil)
+        try VoiceCheck.expect(session.marks.count == 2 && session.visibleMarks.count == 2, "Undo must bring both marks back")
+        app.teardown()
+    }
+
+    static func quietStates() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig)
+        await line(session, y: 100)
+        let pause = try VoiceCheck.button("Pause", in: dock.view) as? ToolbarButton
+        app.handle(.pause)
+        try VoiceCheck.expect(session.phase == .paused && pause?.stopped == true && pause?.glyph == .play && dock.noticeText == nil,
+                              "Pausing must turn the play button red and show no notice, got \(dock.noticeText ?? "nil")")
+        app.handle(.pause)
+        try VoiceCheck.expect(pause?.stopped == false && pause?.glyph == .pause, "Resuming must take the red away")
+        dock.update(session, state: DockState(voiceAvailable: true, voice: false))
+        try VoiceCheck.expect(dock.voice.stopped, "Voice turned off must be red")
+        dock.update(session, state: DockState(voiceAvailable: true, voice: true))
+        try VoiceCheck.expect(!dock.voice.stopped, "Voice that is on must not be red")
+        dock.update(session, state: DockState(waiting: "Transcribing…"))
+        let finish = try VoiceCheck.button("Finish", in: dock.view)
+        try VoiceCheck.expect(dock.waiting == "Transcribing…" && !finish.isEnabled && finish.accessibilityLabel() == "Transcribing…"
+                              && dock.noticeText == nil, "Waiting must show on the Finish button, not as a notice")
+        dock.update(session, state: DockState())
+        try VoiceCheck.expect(dock.waiting == nil && finish.isEnabled && finish.accessibilityLabel() == "Finish", "Finish must come back")
         app.teardown()
     }
 
@@ -80,6 +95,12 @@ extension ToolbarCheck {
         side.contentView = NSView()
         main.orderFrontRegardless()
         try VoiceCheck.expect(side.isVisible, "The rail must come up with the bar")
+        var pressed = 0
+        side.pressed = { pressed += 1 }
+        side.sendEvent(try JourneyCheck.unwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                                  windowNumber: side.windowNumber, context: nil, eventNumber: 0,
+                                                                  clickCount: 1, pressure: 1)))
+        try VoiceCheck.expect(pressed == 1, "A click anywhere on the rail must give the recording its keyboard back")
         main.orderOut(nil)
         try VoiceCheck.expect(!side.isVisible, "The rail must go with the bar")
     }
@@ -94,17 +115,17 @@ extension ToolbarCheck {
 
     static func countdowns() async throws {
         var over = 0
-        let pill = NoticePill()
+        let pill = Toast()
         let countdown = Countdown(.milliseconds(1500)) { over += 1 }
         var seen: [String] = []
-        pill.show(Notice(text: "Cleared 1 mark", countdown: countdown))
-        try VoiceCheck.expect(pill.countdown.shown == "2", "A 1.5 second window must start at 2")
+        pill.show("Session deleted", action: "Undo", countdown: countdown) {}
+        try VoiceCheck.expect(pill.countdownText == "2", "A 1.5 second window must start at 2")
         try hover(pill, true)
         try await Task.sleep(for: .milliseconds(1700))
-        try VoiceCheck.expect(pill.countdown.shown == "2" && over == 0, "Hovering must hold the countdown")
+        try VoiceCheck.expect(pill.countdownText == "2" && over == 0, "Hovering must hold the countdown")
         try hover(pill, false)
         while over == 0 {
-            if let now = pill.countdown.shown, seen.last != now { seen.append(now) }
+            if let now = pill.countdownText, seen.last != now { seen.append(now) }
             try await Task.sleep(for: .milliseconds(5))
             try VoiceCheck.expect(seen.count < 4, "The countdown ran wrong: \(seen)")
         }
@@ -252,7 +273,7 @@ extension ToolbarCheck {
         let session = try steady(rig)
         var resized = 0
         dock.resized = { resized += 1 }
-        dock.update(session, state: DockState(notice: Notice(text: "Paused", kind: .paused)))
+        dock.update(session, state: DockState(notice: Notice(text: "No speech heard")))
         let pill = try JourneyCheck.unwrap(VoiceCheck.subviews(of: dock.view).compactMap { $0 as? NoticePill }.first)
         try VoiceCheck.expect(!pill.isHidden && pill.layer?.animation(forKey: "fade") != nil, "A notice must fade in")
         dock.update(session, state: DockState())
@@ -267,7 +288,7 @@ extension ToolbarCheck {
         let still = Motion.reduced
         defer { Motion.reduced = still }
         Motion.reduced = { true }
-        dock.update(session, state: DockState(notice: Notice(text: "Paused", kind: .paused)))
+        dock.update(session, state: DockState(notice: Notice(text: "No speech heard")))
         try VoiceCheck.expect(pill.layer?.animation(forKey: "rise") == nil && pill.layer?.animation(forKey: "fade") != nil,
                               "Reduce Motion must leave a plain fade")
 

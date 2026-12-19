@@ -49,7 +49,6 @@ extension AnnotateApp {
         openingCaptures = nil
         copyNotice = nil
         askingDiscard = false
-        forgetCleared()
         closePreview()
         holdVoice()
         if session.afterCurrentGesture({ [weak self, weak session] committed in

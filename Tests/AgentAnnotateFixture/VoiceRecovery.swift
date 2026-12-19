@@ -228,7 +228,7 @@ extension AnnotateApp {
         waiting.script.hold()
         _ = copying.key(try VoiceCheck.enter())
         try await VoiceCheck.waitUntil("copy sends the second take") { waiting.script.received.count == 2 }
-        try VoiceCheck.expect(copying.pendingCopy != nil && heldDock.noticeText == "Transcribing…",
+        try VoiceCheck.expect(copying.pendingCopy != nil && heldDock.waiting == "Transcribing…",
                               "Copy must wait for the second take")
         try VoiceCheck.button("Cancel", in: heldDock.view).performClick(nil)
         try VoiceCheck.expect(copying.pendingCopy != nil && !copying.askingDiscard, "Cancel must not interrupt a finish in progress")

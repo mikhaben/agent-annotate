@@ -205,7 +205,7 @@ enum JourneyCheck {
                               && dock.noticeText == "The display was disconnected. Capture moved to \(fallback.name).",
                               "An unplugged display must move the capture and say so, got \(dock.noticeText ?? "nil")")
         try VoiceCheck.button("OK", in: dock.view).performClick(nil)
-        try VoiceCheck.expect(dock.noticeText == "Paused", "OK must clear the notice and leave the session paused")
+        try VoiceCheck.expect(dock.noticeText == nil && session.phase == .paused, "OK must clear the notice and leave the session paused")
         app.teardown()
     }
 

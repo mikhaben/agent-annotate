@@ -157,6 +157,7 @@ final class OverlayPanel: NSPanel {
     var shortcut: ((NSEvent) -> Bool)?
     var keyUp: ((NSEvent) -> Bool)?
     var becameKey: (() -> Void)?
+    var pressed: (() -> Void)?
     var allowsKey = true
     var companion: OverlayPanel?
 
@@ -197,6 +198,7 @@ final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { pressed?() }
         if event.type == .keyDown, shortcut?(event) == true { return }
         if event.type == .keyUp, keyUp?(event) == true { return }
         super.sendEvent(event)

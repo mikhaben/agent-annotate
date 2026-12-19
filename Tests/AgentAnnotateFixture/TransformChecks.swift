@@ -105,7 +105,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the first transformation is sent") { rig.textRequests.count == 1 }
         try VoiceCheck.expect(app.pendingCopy != nil && rig.pasteboard.pasteboardItems?.isEmpty != false,
                               "Copy must wait while transformations run")
-        try VoiceCheck.expect(dock.noticeText == "Transforming…" && dock.noticeKind == .busy,
+        try VoiceCheck.expect(dock.waiting == "Transforming…" && dock.noticeText == nil,
                               "The dock must say Transforming… with a spinner while copy waits")
         rig.releaseText()
         try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.session == nil }

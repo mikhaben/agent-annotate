@@ -48,7 +48,7 @@ extension AnnotateApp {
         try await VoiceCheck.mark(session)
         let voice = app.voice
         try VoiceCheck.expect(app.key(try VoiceCheck.enter()), "The recording dock must handle Return with voice")
-        try VoiceCheck.expect(dock.noticeText == "Transcribing…" && dock.noticeKind == .busy,
+        try VoiceCheck.expect(dock.waiting == "Transcribing…" && dock.noticeText == nil,
                               "Copy must show Transcribing… with a spinner while takes finish")
         try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.landing != nil && app.landingJob == nil }
         let items = rig.pasteboard.pasteboardItems ?? []
@@ -129,7 +129,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("copy sends the take") { rig.script.received.count == 1 }
         try VoiceCheck.expect(app.pendingCopy != nil && rig.pasteboard.pasteboardItems?.isEmpty != false && app.session === session,
                               "Copy must wait for the pending take")
-        try VoiceCheck.expect(dock.noticeText == "Transcribing…", "The dock must say Transcribing… while copy waits")
+        try VoiceCheck.expect(dock.waiting == "Transcribing…", "The dock must say Transcribing… while copy waits")
         _ = app.key(try VoiceCheck.escape())
         app.handle(.viewer)
         try VoiceCheck.expect(app.review == nil && session.phase == .recording && app.pendingCopy != nil && !app.askingDiscard,

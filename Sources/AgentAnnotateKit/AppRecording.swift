@@ -42,8 +42,7 @@ extension AnnotateApp {
 
     func makeRecordingDock() -> RecordingDock {
         let dock = RecordingDock(video: video != nil) { [weak self] action in
-            guard let self else { return }
-            if self.dock.isVisible, !self.dock.isKeyWindow { self.dock.makeKey() }
+            guard let self, self.dock.attachedSheet == nil else { return }
             handle(action)
         }
         dock.offersVoice = voiceAvailable
@@ -57,7 +56,6 @@ extension AnnotateApp {
 
     func updateSession() {
         guard let session else { return }
-        if let cleared, cleared.revision != session.marks.revision { forgetCleared() }
         voice?.set(voiceMode)
         session.spoken = voice?.spoken ?? []
         overlay?.update(session)
@@ -98,7 +96,13 @@ extension AnnotateApp {
     var dockState: DockState {
         DockState(video: video != nil, videoSeconds: videoSeconds, voiceAvailable: recording?.offersVoice == true,
                   voice: voiceOn, level: voice?.level ?? 0, notice: dockNotice,
-                  busy: pendingCopy != nil || landingJob != nil || keepingForQuit)
+                  waiting: waitingFor)
+    }
+
+    private var waitingFor: String? {
+        if landingJob != nil || keepingForQuit { return "Finishing…" }
+        if pendingCopy != nil { return notesOutcome == .running ? "Transforming…" : "Transcribing…" }
+        return nil
     }
 
     var videoSeconds: Int {
@@ -132,19 +136,11 @@ extension AnnotateApp {
                 NoticeAction(title: "Discard", style: .danger) { [weak self] in self?.teardown() },
             ])
         }
-        if landingJob != nil || keepingForQuit { return Notice(text: "Finishing…", kind: .busy) }
-        if pendingCopy != nil { return Notice(text: notesOutcome == .running ? "Transforming…" : "Transcribing…", kind: .busy) }
+        if waitingFor != nil { return nil }
         if finishFailed, let failure = voice?.takeFailure { return voiceFailureNotice(failure) }
         if let sessionEvent { return sessionEvent }
-        if let cleared {
-            return Notice(text: cleared.count == 1 ? "Cleared 1 mark" : "Cleared \(cleared.count) marks", actions: [
-                NoticeAction(title: "Undo") { [weak self] in self?.undoClear() },
-            ], countdown: cleared.countdown)
-        }
         if let copyNotice { return Notice(text: copyNotice, kind: .info) }
-        if let notice = voiceTrouble { return notice }
-        if session?.phase == .paused { return Notice(text: "Paused", kind: .paused) }
-        return nil
+        return voiceTrouble
     }
 
     func voiceFailureNotice(_ failure: String, finishing: Bool = true) -> Notice {
@@ -208,7 +204,7 @@ extension AnnotateApp {
         case .voice:
             switchVoice()
         case .clear:
-            clearScreen()
+            session.clearScreen()
         case .viewer:
             guard session.phase != .review else { return }
             openCaptures(session)
@@ -263,30 +259,6 @@ extension AnnotateApp {
 
     func keepSession() {
         askingDiscard = false
-        updateSession()
-    }
-
-    func clearScreen() {
-        guard let session else { return }
-        let count = session.clearScreen()
-        guard count > 0 else { return }
-        forgetCleared()
-        cleared = (count, Countdown { [weak self] in
-            self?.forgetCleared()
-            self?.updateSession()
-        }, session.marks.revision)
-        updateSession()
-    }
-
-    func forgetCleared() {
-        cleared?.countdown.stop()
-        cleared = nil
-    }
-
-    func undoClear() {
-        guard cleared != nil else { return }
-        forgetCleared()
-        session?.undo()
         updateSession()
     }
 

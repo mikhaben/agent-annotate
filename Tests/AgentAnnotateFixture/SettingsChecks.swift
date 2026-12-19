@@ -292,12 +292,10 @@ extension AnnotateApp {
         let states: [(String, Bool, DockState)] = [
             ("recording", false, DockState(voiceAvailable: true, voice: true, level: 0.08)),
             ("video", true, DockState(video: true, videoSeconds: 83, voiceAvailable: true, voice: true, level: 0.02)),
-            ("paused", false, DockState(notice: Notice(text: "Paused", kind: .paused))),
+            ("paused", false, DockState(voiceAvailable: true, voice: true)),
             ("eraser", false, DockState(voiceAvailable: true)),
             ("voice-off", false, DockState(voiceAvailable: true)),
-            ("cleared", false, DockState(notice: Notice(text: "Cleared 2 marks", actions: [action("Undo", .plain)],
-                                                        countdown: Countdown {}))),
-            ("transcribing", false, DockState(voiceAvailable: true, voice: true, notice: Notice(text: "Transcribing…", kind: .busy), busy: true)),
+            ("transcribing", false, DockState(voiceAvailable: true, voice: true, waiting: "Transcribing…")),
             ("voice-failed", false, DockState(voiceAvailable: true, voice: true, notice: Notice(
                 text: "Transcription failed. The network connection was lost.", detail: "The audio is kept.", kind: .alert,
                 actions: [action("Transcribe again", .primary), action("Copy without voice", .plain)]))),

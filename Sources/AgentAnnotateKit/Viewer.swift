@@ -403,7 +403,7 @@ final class SessionViewer {
     }
 
     func copyImage() {
-        if app.copyImage(data(index)) { toast.show("Image copied", action: nil, lasts: .seconds(2), perform: nil) }
+        if app.copyImage(data(index)) { copy.showCopied() }
     }
 
     func revealImage() {

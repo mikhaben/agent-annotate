@@ -159,6 +159,7 @@ final class TileButton: HoverControl {
     var glyph: Glyph? { didSet { needsDisplay = true } }
     let style: Style
     let height: CGFloat
+    private var ticking: Task<Void, Never>?
 
     init(_ title: String, glyph: Glyph? = nil, style: Style = .plain, height: CGFloat = Theme.controlHeight,
          action: @escaping () -> Void) {
@@ -177,6 +178,15 @@ final class TileButton: HoverControl {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func showCopied() {
+        glyph = .check
+        ticking?.cancel()
+        ticking = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
+            self?.glyph = .copy
+        }
+    }
 
     private var labelFont: NSFont { Theme.font(Theme.textSize, .bold) }
     private var iconOnly: Bool { style == .icon || style == .danger }

@@ -5,16 +5,32 @@ extension Theme {
     static let dockOn = srgb(0x3EF0B1, 0.16)
     static let dockLine = srgb(0xFFFFFF, 0.13)
     static let badge = srgb(0xFF6B4A)
-    static let countRed = srgb(0xFF4040)
+    static let toolbarRed = srgb(0xFF4040)
+    static let stoppedFill = srgb(0xFF4040, 0.18)
     static let toolbarRadius: CGFloat = 17
     static let noticeRadius: CGFloat = 14
 }
 
 class ToolbarButton: DockButton {
     var glyph: Glyph? { didSet { if glyph != oldValue { needsDisplay = true } } }
+    var stopped = false { didSet { if stopped != oldValue { needsDisplay = true } } }
+    var waiting = false {
+        didSet {
+            guard waiting != oldValue else { return }
+            spinner.isHidden = !waiting
+            needsDisplay = true
+        }
+    }
     let go: Bool
     let heading: String?
     private var over = false
+    private lazy var spinner: SpinnerView = {
+        let spinner = SpinnerView(color: Theme.onAccent)
+        addSubview(spinner)
+        spinner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12.5).isActive = true
+        spinner.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
+        return spinner
+    }()
 
     init(_ label: String, glyph: Glyph? = nil, go: Bool = false, title: String? = nil, action: @escaping () -> Void) {
         self.glyph = glyph
@@ -45,18 +61,20 @@ class ToolbarButton: DockButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let opacity: CGFloat = isEnabled ? 1 : 0.32
+        let opacity: CGFloat = isEnabled || waiting ? 1 : 0.32
         let live = over && isEnabled
         let fill: NSColor = go ? (live ? Theme.accentHover : Theme.accent)
-            : tinted ? Theme.dockOn : live ? Theme.tileHover : .clear
+            : stopped ? Theme.stoppedFill : tinted ? Theme.dockOn : live ? Theme.tileHover : .clear
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
-        let ink = go ? Theme.onAccent : selected ? Theme.accent : Theme.ink
+        let ink = go ? Theme.onAccent : stopped ? Theme.toolbarRed : selected ? Theme.accent : Theme.ink
         guard go else {
             drawContent(ink.faded(opacity))
             return
         }
         let x: CGFloat = 11
-        glyph?.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink.faded(opacity))
+        if !waiting {
+            glyph?.draw(in: CGRect(x: x, y: (bounds.height - 19) / 2, width: 19, height: 19), color: ink.faded(opacity))
+        }
         if let heading {
             var attributes = titleAttributes
             attributes[.foregroundColor] = ink.faded(opacity)
@@ -93,7 +111,7 @@ final class BadgeView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        bounds.fill(Theme.countRed, radius: bounds.height / 2)
+        bounds.fill(Theme.toolbarRed, radius: bounds.height / 2)
         let text = String(count)
         let attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: NSColor.white]
         let size = text.size(withAttributes: attributes)
@@ -164,18 +182,16 @@ struct NoticeAction {
 }
 
 struct Notice {
-    enum Kind { case busy, alert, info, done, paused }
+    enum Kind { case alert, info, done }
 
     var text: String
     var detail: String?
     var kind = Kind.info
     var actions: [NoticeAction] = []
-    var countdown: Countdown?
     var close: (() -> Void)?
 
     var signature: String {
-        ([text, detail ?? "", "\(kind)", close == nil ? "" : "x",
-          countdown.map { "\(ObjectIdentifier($0))" } ?? ""] + actions.map { "\($0.title)|\($0.style)" })
+        ([text, detail ?? "", "\(kind)", close == nil ? "" : "x"] + actions.map { "\($0.title)|\($0.style)" })
             .joined(separator: "\u{1F}")
     }
 }
@@ -186,20 +202,17 @@ final class NoticePill: NSView {
     let label = NSTextField(wrappingLabelWithString: "")
     private(set) var kind = Kind.info
     private(set) var shown: Notice?
-    private let spinner = SpinnerView(color: Theme.ink)
     private let icon = GlyphView(.alert, side: 16, color: Theme.attentionInk)
     private let buttons = NSStackView()
-    let countdown = CountdownLabel()
     private let row: NSStackView
     private lazy var fader = Fader(self)
-    private var hover: HoverWatch?
     var left: (() -> Void)? {
         get { fader.left }
         set { fader.left = newValue }
     }
 
     init() {
-        row = stack([spinner, icon, label, buttons, countdown], spacing: 9)
+        row = stack([icon, label, buttons], spacing: 9)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         label.font = Theme.font(Theme.textSize - 1, .semibold)
@@ -210,11 +223,9 @@ final class NoticePill: NSView {
         buttons.isHidden = true
         pin(Frost(row, radius: Theme.noticeRadius, insets: NSEdgeInsets(top: 7, left: 16, bottom: 7, right: 8)), inside: self)
         heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        row.setCustomSpacing(12, after: buttons)
         row.setHuggingPriority(.defaultHigh, for: .horizontal)
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         row.wantsLayer = true
-        hover = HoverWatch(self) { [weak self] in self?.countdown.hold($0) }
         _ = fader
     }
 
@@ -238,12 +249,8 @@ final class NoticePill: NSView {
         shown = notice
         kind = notice?.kind ?? .info
         fader.set(notice != nil)
-        guard let notice else {
-            countdown.release()
-            return
-        }
+        guard let notice else { return }
         if swaps { Motion.appear(row) }
-        countdown.follow(notice.countdown)
         let main: [NSAttributedString.Key: Any] = [
             .font: Theme.font(Theme.textSize - 1, .semibold),
             .foregroundColor: notice.kind == .alert ? Theme.attentionInk : Theme.ink,
@@ -252,14 +259,9 @@ final class NoticePill: NSView {
         let rich = NSMutableAttributedString(string: notice.text, attributes: main)
         if let detail = notice.detail { rich.append(NSAttributedString(string: " " + detail, attributes: soft)) }
         label.attributedStringValue = rich
-        spinner.isHidden = notice.kind != .busy
-        icon.isHidden = notice.kind == .busy || notice.kind == .info
-        icon.glyph = switch notice.kind {
-        case .done: .check
-        case .paused: .pause
-        default: .alert
-        }
-        icon.color = notice.kind == .done ? Theme.accent : notice.kind == .paused ? Theme.ink : Theme.attentionInk
+        icon.isHidden = notice.kind == .info
+        icon.glyph = notice.kind == .done ? .check : .alert
+        icon.color = notice.kind == .done ? Theme.accent : Theme.attentionInk
         for view in buttons.arrangedSubviews { view.removeFromSuperview() }
         for action in notice.actions {
             let button = DockButton(action.title, caption: action.title, prominent: action.style == .primary,
@@ -272,7 +274,7 @@ final class NoticePill: NSView {
             buttons.addArrangedSubview(TileButton("Close", glyph: .cross, style: .icon, action: close))
         }
         buttons.isHidden = buttons.arrangedSubviews.isEmpty
-        row.edgeInsets.right = buttons.isHidden || notice.countdown != nil ? 8 : 0
+        row.edgeInsets.right = buttons.isHidden ? 8 : 0
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(text)

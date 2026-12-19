@@ -139,9 +139,8 @@ extension AnnotateApp {
         let clearedDock = app.attachFixture(cleared)
         app.handle(.tool(.eraser))
         try clearMarks(in: clearedDock.tools)
-        try expect(cleared.marks.count == 0 && clearedDock.noticeText == "Cleared 1 mark"
-                   && clearedDock.noticeActions == ["Undo"], "Clear must say what it cleared and offer Undo")
-        try button("Undo", in: clearedDock.view).performClick(nil)
+        try expect(cleared.marks.count == 0 && clearedDock.noticeText == nil, "Clear must work without a notice")
+        try button("Undo", in: clearedDock.tools).performClick(nil)
         try expect(cleared.marks.count == 1 && cleared.screenshotCount == 1, "Undo must bring the cleared marks back")
         try clearMarks(in: clearedDock.tools)
         let count = pasteboard.changeCount

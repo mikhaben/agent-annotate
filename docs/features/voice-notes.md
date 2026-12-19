@@ -6,7 +6,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 
 - `choice` picks the voice provider, from those with a saved key, and its model in **Settings → General**; keys themselves live in [Settings](settings.md). Without a choice the first saved voice key sets it, and nothing but the user changes it after that.
 - `take` records one take from start or resume until review, finish or close; Pause gates audio at the click. A take longer than 300 seconds ends and a new one starts without a notice, so each upload stays under the provider limits.
-- `switch` is the `Voice` button in the recording toolbar, shown only when a provider key is saved. Turning it off ends the take and sends it for transcription; turning it on starts another. While paused, turning it on takes effect at Resume. The choice is remembered for the next session. A missing key, a refused key, a denied microphone or a failed input leaves Voice off with a notice and never ends the capture; the first use brings up the macOS prompt with Annotate's windows out of its way.
+- `switch` is the `Voice` button in the recording toolbar, shown only when a provider key is saved. Turning it off ends the take and sends it for transcription; turning it on starts another. While off it shows a red crossed microphone. While paused, turning it on takes effect at Resume. The choice is remembered for the next session. A missing key, a refused key, a denied microphone or a failed input leaves Voice off with a notice and never ends the capture; the first use brings up the macOS prompt with Annotate's windows out of its way.
 - `level` shows the microphone level in the `Voice` button.
 - `transcribe` sends each take's audio with the key saved at that moment. Transcribe again, or Retry in review, resends a failed take.
 - `notes` formats the words into Capture v1 text, grouped by screenshot.
@@ -28,7 +28,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L65) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L56): the toolbar button, the microphone prompt and the notices that leave Voice off.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
-- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L150): the failed-take notice and its actions.
+- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L146): the failed-take notice and its actions.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L51) and [plan](../../src/notes.rs#L33): the text format and the Rust rule that assigns timed words to screenshots.
 
 ## How to prove it

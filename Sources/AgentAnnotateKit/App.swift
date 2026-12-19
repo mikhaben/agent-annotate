@@ -59,7 +59,6 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var openedByLink = false
     var pasteTarget: PasteTarget?
     var askingDiscard = false
-    var cleared: (count: Int, countdown: Countdown, revision: Int)?
     var sessionEvent: Notice?
     var finishFailed = false
     var landing: Landing?
@@ -102,6 +101,9 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         rail.hasShadow = true
         rail.allowsKey = false
         rail.contentView = nil
+        rail.pressed = { [dock] in
+            if dock.isVisible, dock.attachedSheet == nil, !dock.isKeyWindow { dock.makeKey() }
+        }
         dock.companion = rail
     }
 
@@ -341,7 +343,6 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         copyNotice = nil
         pickerNotice = nil
         askingDiscard = false
-        forgetCleared()
         closePreview()
         sessionEvent = nil
         finishFailed = false

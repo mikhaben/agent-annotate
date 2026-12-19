@@ -18,12 +18,12 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 
 ## Where it lives
 
-- [AnnotateApp.finish](../../Sources/AgentAnnotateKit/AppFinish.swift#L44) and [land](../../Sources/AgentAnnotateKit/AppFinish.swift#L145): waiting, the clipboard write, paste back and the result.
+- [AnnotateApp.finish](../../Sources/AgentAnnotateKit/AppFinish.swift#L44) and [land](../../Sources/AgentAnnotateKit/AppFinish.swift#L144): waiting, the clipboard write, paste back and the result.
 - [whenExportIsReady](../../Sources/AgentAnnotateKit/AppExport.swift#L4): Finish, review and the viewer wait here until every marked image is made.
-- [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L201): the History save after the clipboard, its slow notice and its failure.
+- [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L200): the History save after the clipboard, its slow notice and its failure.
 - [FinishedSession](../../Sources/AgentAnnotateKit/FinishedSession.swift#L3) and [SessionArchive](../../Sources/AgentAnnotateKit/FinishedSession.swift#L27): what History receives.
 - [LivePaste](../../Sources/AgentAnnotateKit/PasteBack.swift#L35): the Accessibility check and the ⌘V sent to the app you were in.
-- [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L432) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L511): entering review and copying from it.
+- [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L431) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L510): entering review and copying from it.
 - [ReviewDock](../../Sources/AgentAnnotateKit/Review.swift#L64): review controls, the instructions editor and the spoken notes area.
 - [InkDrawing.composite](../../Sources/AgentAnnotateKit/Marks.swift#L233) and [agentSize](../../Sources/AgentAnnotateKit/Marks.swift#L211): draw the marks and scale an oversized frame to the agent limits.
 - [CaptureExport.copy](../../Sources/AgentAnnotateKit/Marks.swift#L272): writes the text item and one PNG item per screenshot to the pasteboard it is given.
