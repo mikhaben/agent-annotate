@@ -6,7 +6,7 @@ Features and how to prove each: [docs/features/README.md](../docs/features/READM
 
 - Rust core: `cargo test --locked`, tests inline in `src/lib.rs` and `src/notes.rs`. `make rust-check` adds `cargo fmt --check` and clippy with warnings denied.
 - Swift has no XCTest or Swift Testing target. Swift behavior is checked by the `AgentAnnotateFixture` executable below, built with `-enable-testing` so it can `@testable import AgentAnnotateKit`.
-- `make source-check` runs [check-source.py](../scripts/check-source.py): no comments in Swift, Rust or the C header, and no source file over 1000 lines.
+- `make source-check` runs [check-source.py](../scripts/check-source.py): no comments in Swift, Rust or the C header, and no source file over 1000 lines. It also runs [check-links.py](../scripts/check-links.py): every file a doc links exists, and every linked line declares the name in the link.
 
 ## Targets
 

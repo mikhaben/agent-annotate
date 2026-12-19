@@ -27,6 +27,6 @@ Annotate is a standalone Mac app for marking up the screen and handing the resul
 timeout 2400 heavy -- make check
 ```
 
-The [Makefile](Makefile) `check` target is the gate. `make source-check` runs only the comment ban and the 1000-line cap from [check-source.py](scripts/check-source.py), in under a second and without the engine.
+The [Makefile](Makefile) `check` target is the gate. `make source-check` runs only the comment ban and the 1000-line cap from [check-source.py](scripts/check-source.py) and the doc links from [check-links.py](scripts/check-links.py), in under a second and without the engine. A doc link with a line number must land on the line that declares the name it links; after code moves, `make doc-links` repairs the numbers.
 
 Delivery: direct to main.

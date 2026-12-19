@@ -7,7 +7,7 @@ FIXTURE := build/AgentAnnotateFixture
 RUST_LIB := target/release/libagent_annotate_core.a
 SWIFT_BUILD := swift build --explicit-target-dependency-import-check error
 
-.PHONY: all bundle icon check source-check rust-check swift-check fixture bridge app-binary fixture-binary
+.PHONY: all bundle icon check source-check doc-links rust-check swift-check fixture bridge app-binary fixture-binary
 all: bundle
 
 bundle: app-binary $(ICON) Sources/Info.plist
@@ -51,6 +51,10 @@ fixture-binary: bridge $(RUST_LIB)
 
 source-check:
 	python3 scripts/check-source.py
+	python3 scripts/check-links.py
+
+doc-links:
+	python3 scripts/check-links.py --fix
 
 rust-check:
 	cargo fmt --check

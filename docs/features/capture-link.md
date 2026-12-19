@@ -14,7 +14,7 @@ A host app or script opens `agent-annotate://capture` to show the picker, exactl
 ## Where it lives
 
 - [AnnotateApp.application(_:open:)](../../Sources/AgentAnnotateKit/App.swift#L144): parses the link and opens the picker.
-- [Info.plist](../../Sources/Info.plist#L23): the `CFBundleURLTypes` scheme declaration and the bundle ID.
+- [CFBundleURLTypes](../../Sources/Info.plist#L23): the scheme declaration and the bundle ID.
 
 ## How to prove it
 
