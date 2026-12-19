@@ -60,6 +60,7 @@ Automated: `make check`; `make fixture` for the renders.
 - A row is 80 points high in `HistoryList`, which computes positions without layout. Changing the row's content height changes that constant.
 - AppKit redraws every view with a `draw(_:)` inside a scroll view on each scroll step, even out of view, so placeholders for rows must not draw.
 - The viewer's picture arrives after `SessionViewer.loading`. Its opening animation waits for that, and so must anything else that reads the picture.
+- Files inside a session's folder change only within `SessionStore.write`, which queues the work behind saves. A file name such as `2.png` belongs to whichever save ran last, so code that waits and then touches it by path hits the newer one. To trash a file, set it aside in the queued step first, as `SessionStore.remove` does.
 - Start time is the session's identity: the capture lane saves again after Review → Resume → Finish, and a second row would be a duplicate.
 - `session.json` stores dates as Foundation reference-date seconds so the start time compares exactly after a round trip.
 - Transcribe again replaces the spoken notes with the raw new transcript; transformations are not run again.

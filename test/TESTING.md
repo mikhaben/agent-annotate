@@ -68,6 +68,7 @@ heavy -- .build/frames/release/AgentAnnotateFixture --frames
 ## Decisions and learned rules
 
 - Fixtures never open an audio device, touch the Keychain, make a network request, register a global hot key, write the general pasteboard, capture the screen, request a permission or launch the app bundle. The seams are `AnnotateApp.init(pasteboard:presentDock:environment:)` and `AppEnvironment`, which carries the key store, key verification, the text transport, voice services, defaults, window presentation, the window list, a target's frame, permission probes and requests, the Space key state, URL opening, the paste target and paste back, the quit question, the session archive, `reveal` for Show in Finder and the hot key registrar.
+- A check never depends on how busy the Mac is or what is on its screen. Wait for the state instead of a fixed time, compare a stall with the work it belongs to, and read a window's own settings instead of what macOS makes of them: a full-screen app in front disables Minimise everywhere.
 - `make check` never signs. Only `make` and `make bundle` sign: with the first Apple Development identity in the keychain, or ad hoc when there is none.
 - Proving a new check fails happens in a `git archive` export under `/tmp` with a sibling `Viky` symlink, never by editing tracked files in a shared checkout.
 - A modal `NSAlert` hangs a fixture, so outcomes report through dock notices. Replace `AnnotateApp.showAlert` before driving an error that `alert` shows. A failed start has no fixture coverage.
