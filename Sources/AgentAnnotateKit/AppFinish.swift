@@ -171,8 +171,7 @@ extension AnnotateApp {
             }
             if landing.copied, destination == .paste {
                 if let target {
-                    Motion.dissolve(dock)
-                    dock.orderOut(nil)
+                    leaveDock()
                     switch await environment.pasteBack(target) {
                     case .pasted: landing.pasted = target.name
                     case .notAllowed: landing.needsAccessibility = true

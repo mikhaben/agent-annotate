@@ -296,11 +296,11 @@ enum JourneyCheck {
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }
         let (app, session, dock) = try await recording(rig)
-        try VoiceCheck.expect((try? VoiceCheck.button("Laser", in: dock.view)) == nil, "Laser must only show while recording video")
+        try VoiceCheck.expect((try? VoiceCheck.button("Laser", in: dock.tools)) == nil, "Laser must only show while recording video")
         app.handle(.tool(.laser))
         try VoiceCheck.expect(session.tool == .pen, "Laser must not arm without video")
         let video = RecordingDock(video: true) { _ in }
-        try VoiceCheck.expect((try? VoiceCheck.button("Laser", in: video.view)) != nil, "Video recording must offer Laser")
+        try VoiceCheck.expect((try? VoiceCheck.button("Laser", in: video.tools)) != nil, "Video recording must offer Laser")
         try VoiceCheck.expect(app.statusLabel == nil, "Screenshots mode must keep the plain menu bar icon")
         guard let space = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                            context: nil, characters: " ", charactersIgnoringModifiers: " ",

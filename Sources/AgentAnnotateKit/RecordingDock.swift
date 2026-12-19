@@ -121,6 +121,7 @@ final class VoiceButton: ToolbarButton {
 @MainActor
 final class RecordingDock {
     let view: NSView
+    let tools: NSView
     let captures: CaptureStackButton
     let voice: VoiceButton
     var resized: (() -> Void)?
@@ -134,16 +135,14 @@ final class RecordingDock {
     private let cancel: ToolbarButton
     private let finish: ToolbarButton
     private let notice = NoticePill()
-    private let clear: DockButton
-    private let clearRow = NSView()
-    private let clearFader: Fader
+    private let clear: ToolbarButton
 
     init(video: Bool, action: @escaping (DockAction) -> Void) {
         captures = CaptureStackButton { action(.viewer) }
         add = ToolbarButton("New screenshot", glyph: .plus) { action(.newScreenshot) }
         pointer = ToolbarButton("Use the app", glyph: .pointer) { action(.tool(nil)) }
-        let tools = InkTool.shapes + (video ? [.laser] : [])
-        shapes = tools.map { tool in ToolbarButton(tool.name, glyph: tool.glyph) { action(.tool(tool)) } }
+        let drawing = InkTool.shapes + (video ? [.laser] : [])
+        shapes = drawing.map { tool in ToolbarButton(tool.name, glyph: tool.glyph) { action(.tool(tool)) } }
         eraser = ToolbarButton("Eraser", glyph: .eraser) { action(.tool(.eraser)) }
         undo = ToolbarButton("Undo", glyph: .undo) { action(.undo) }
         redo = ToolbarButton("Redo", glyph: .redo) { action(.redo) }
@@ -151,32 +150,18 @@ final class RecordingDock {
         pause = ToolbarButton("Pause", glyph: .pause) { action(.pause) }
         cancel = ToolbarButton("Cancel", glyph: .cross) { action(.cancel) }
         finish = ToolbarButton("Finish", glyph: .check, go: true) { action(.finish) }
-        clear = DockButton("Clear marks on this screen", icon: .trash) { action(.clear) }
-        let buttons = horizontal([captures, add, toolbarDivider(), pointer, toolbarDivider()] + shapes
-                                 + [toolbarDivider(), eraser, toolbarDivider(), undo, redo, toolbarDivider(), voice, pause,
-                                    toolbarDivider(), cancel, finish])
-        let toolbar = Frost(buttons, radius: Theme.toolbarRadius, insets: NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
-        clear.compact = true
-        let clearFrost = Frost(clear, radius: Theme.controlRadius, insets: NSEdgeInsets())
-        clearFader = Fader(clearRow)
-        clearRow.translatesAutoresizingMaskIntoConstraints = false
-        clearRow.addSubview(clearFrost)
-        let stack = NSStackView(views: [notice, clearRow, toolbar])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.distribution = .fill
-        stack.spacing = 10
-        stack.setCustomSpacing(6, after: clearRow)
-        NSLayoutConstraint.activate([
-            notice.widthAnchor.constraint(lessThanOrEqualToConstant: 840),
-            clearRow.widthAnchor.constraint(equalTo: toolbar.widthAnchor),
-            clearFrost.topAnchor.constraint(equalTo: clearRow.topAnchor),
-            clearFrost.bottomAnchor.constraint(equalTo: clearRow.bottomAnchor),
-            clearFrost.centerXAnchor.constraint(equalTo: eraser.centerXAnchor),
-        ])
-        view = stack
+        clear = ToolbarButton("Clear marks on this screen", glyph: .trash) { action(.clear) }
+        let insets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
+        let palette = stack([pointer, toolbarDivider(.horizontal)] + shapes
+                            + [eraser, toolbarDivider(.horizontal), undo, redo, clear],
+                            axis: .vertical, spacing: 3, alignment: .centerX)
+        tools = Frost(palette, radius: Theme.toolbarRadius, insets: insets)
+        let buttons = horizontal([captures, add, toolbarDivider(), voice, pause, toolbarDivider(), cancel, finish])
+        let bar = stack([notice, Frost(buttons, radius: Theme.toolbarRadius, insets: insets)],
+                        axis: .vertical, spacing: 10, alignment: .centerX)
+        notice.widthAnchor.constraint(lessThanOrEqualToConstant: 840).isActive = true
+        view = bar
         notice.left = { [weak self] in self?.resized?() }
-        clearFader.left = { [weak self] in self?.resized?() }
     }
 
     var noticeText: String? { notice.text }
@@ -184,7 +169,7 @@ final class RecordingDock {
     var noticeActions: [String] { notice.actionTitles }
     var shownNotice: Notice? { notice.shown }
     var noticeCountdown: String? { notice.countdown.shown }
-    var offersClear: Bool { clearFader.shown }
+    var offersClear: Bool { clear.isEnabled }
 
     func setShortcuts(_ shortcuts: Shortcuts) {
         func tip(_ command: Command, _ name: String? = nil) -> String {
@@ -220,7 +205,7 @@ final class RecordingDock {
             button.selected = !session.borrowing && session.tool?.name == button.label
             button.isEnabled = free
         }
-        clearFader.set(free && session.tool == .eraser && !session.borrowing && session.marksOnScreen > 0)
+        clear.isEnabled = free && session.marksOnScreen > 0
         add.isEnabled = !state.busy && session.canEndScreenshot
         undo.isEnabled = free && (session.marks.canUndo || session.savingMark)
         redo.isEnabled = free && session.marks.canRedo

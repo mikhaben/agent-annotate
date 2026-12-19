@@ -280,7 +280,7 @@ final class SessionViewer {
 
     func clicked(in window: NSWindow?, at point: CGPoint) -> Bool {
         guard isOpen, window !== panel else { return false }
-        if let window, window === app.dock {
+        if let window, window === app.dock || window === app.rail {
             if !(window.contentView?.hitTest(point) is CaptureStackButton) { close() }
             return false
         }

@@ -280,16 +280,17 @@ final class NoticePill: NSView {
 }
 
 @MainActor
-func toolbarDivider() -> NSView {
+func toolbarDivider(_ axis: NSUserInterfaceLayoutOrientation = .vertical) -> NSView {
     let holder = NSView()
     holder.translatesAutoresizingMaskIntoConstraints = false
     let line = Surface(fill: Theme.dockLine, radius: 0)
     holder.addSubview(line)
+    let upright = axis == .vertical
     NSLayoutConstraint.activate([
-        holder.widthAnchor.constraint(equalToConstant: 9),
-        holder.heightAnchor.constraint(equalToConstant: 20),
-        line.widthAnchor.constraint(equalToConstant: 1),
-        line.heightAnchor.constraint(equalToConstant: 20),
+        holder.widthAnchor.constraint(equalToConstant: upright ? 9 : 20),
+        holder.heightAnchor.constraint(equalToConstant: upright ? 20 : 9),
+        line.widthAnchor.constraint(equalToConstant: upright ? 1 : 20),
+        line.heightAnchor.constraint(equalToConstant: upright ? 20 : 1),
         line.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
         line.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
     ])

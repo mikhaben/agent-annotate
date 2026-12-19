@@ -24,6 +24,8 @@ class DockButton: NSButton {
 
     override var isEnabled: Bool { didSet { if isEnabled != oldValue { needsDisplay = true } } }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     private let prominent: Bool
     private let actionBlock: () -> Void
     private var hover = false
@@ -156,6 +158,7 @@ final class OverlayPanel: NSPanel {
     var keyUp: ((NSEvent) -> Bool)?
     var becameKey: (() -> Void)?
     var allowsKey = true
+    var companion: OverlayPanel?
 
     init(frame: CGRect = .zero) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
@@ -167,6 +170,27 @@ final class OverlayPanel: NSPanel {
         sharingType = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isReleasedWhenClosed = false
+        allowsToolTipsWhenApplicationIsInactive = true
+    }
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        super.makeKeyAndOrderFront(sender)
+        showCompanion()
+    }
+
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        showCompanion()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        companion?.orderOut(sender)
+        super.orderOut(sender)
+    }
+
+    func showCompanion() {
+        guard let companion, companion.contentView != nil else { return }
+        companion.orderFrontRegardless()
     }
 
     override var canBecomeKey: Bool { allowsKey }

@@ -108,9 +108,9 @@ extension AnnotateApp {
                               "Links names the current open shortcut")
         let session = try rig.session()
         let recording = app.attachVoiceFixture(session)
-        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen · P"
+        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.tools).toolTip == "Pen · P"
                               && (try VoiceCheck.button("Finish", in: recording.view).toolTip) == "Finish · Return"
-                              && (try VoiceCheck.button("Use the app", in: recording.view).toolTip) == "Use the app · V, or hold Space",
+                              && (try VoiceCheck.button("Use the app", in: recording.tools).toolTip) == "Use the app · V, or hold Space",
                               "Dock tooltips name the tool and its current combination")
 
         var page = try ShortcutCheck.page(app)
@@ -169,8 +169,8 @@ extension AnnotateApp {
         try VoiceCheck.expect(app.shortcuts.command(for: try ShortcutCheck.event(2, "ф")) == nil
                               && app.shortcuts.command(for: try ShortcutCheck.event(0, "ф")) == .pen,
                               "A non-Latin layout falls back to the physical key")
-        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.view).toolTip == "Pen · A"
-                              && (try VoiceCheck.button("Arrow", in: recording.view).toolTip) == "Arrow",
+        try VoiceCheck.expect(try VoiceCheck.button("Pen", in: recording.tools).toolTip == "Pen · A"
+                              && (try VoiceCheck.button("Arrow", in: recording.tools).toolTip) == "Arrow",
                               "Dock tooltips follow changes")
 
         page.reset(.arrow)

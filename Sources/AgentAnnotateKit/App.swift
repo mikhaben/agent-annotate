@@ -8,6 +8,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     let presentDock: (OverlayPanel, Bool) -> Void
     let capture = NativeCapture()
     let dock = OverlayPanel()
+    let rail = OverlayPanel()
     var selection: SelectionOverlay?
     var picker: PickerDock?
     var recording: RecordingDock?
@@ -97,6 +98,11 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         dock.shortcut = { [weak self] in self?.key($0) == true }
         dock.keyUp = { [weak self] in self?.keyUp($0) == true }
         dock.becameKey = { [weak self] in self?.endBorrowedPointer() }
+        rail.level = dock.level
+        rail.hasShadow = true
+        rail.allowsKey = false
+        rail.contentView = nil
+        dock.companion = rail
     }
 
     public override convenience init() {
@@ -172,7 +178,33 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         }
         if dock.frame != rect { dock.setFrame(rect, display: true) }
         if swaps { Motion.appear(content) }
+        placeRail(recording.flatMap { $0.view === content ? $0.tools : nil }, in: frame)
         if key { presentDock(dock, true) }
+    }
+
+    private func placeRail(_ tools: NSView?, in area: CGRect) {
+        guard let tools else {
+            Motion.dissolve(rail)
+            rail.orderOut(nil)
+            return
+        }
+        let swaps = rail.contentView !== tools
+        let size = swaps ? tools.fittingSize : rail.frame.size
+        let rect = CGRect(origin: CGPoint(x: area.minX + 22, y: (area.midY - size.height / 2).rounded()), size: size)
+        if swaps {
+            Motion.dissolve(rail)
+            rail.contentView = tools
+        }
+        if rail.frame != rect { rail.setFrame(rect, display: true) }
+        guard swaps else { return }
+        if dock.isVisible { dock.showCompanion() }
+        Motion.appear(tools)
+    }
+
+    func leaveDock() {
+        Motion.dissolve(dock)
+        Motion.dissolve(rail)
+        dock.orderOut(nil)
     }
 
     func display(at point: CGPoint) -> DisplayArea? {
@@ -340,8 +372,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         overlay = nil
         dim?.fadeAway()
         dim = nil
-        Motion.dissolve(dock)
-        dock.orderOut(nil)
+        leaveDock()
         dock.ignoresMouseEvents = false
         dock.allowsKey = true
         picker = nil

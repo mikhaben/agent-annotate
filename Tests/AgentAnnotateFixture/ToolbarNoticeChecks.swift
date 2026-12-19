@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 @MainActor
 extension ToolbarCheck {
     static let noticeChecks: [(String, @MainActor () async throws -> Void)] = [
-        ("Clear marks", clearMarks), ("countdowns", countdowns), ("removed screenshot", removedScreenshot),
+        ("Clear marks", clearMarks), ("two bars", twoBars), ("countdowns", countdowns), ("removed screenshot", removedScreenshot),
         ("preview size", previewSize), ("preview closes", previewCloses),
         ("preview opens from its thumbnail", previewFlies), ("fades", fades), ("nothing typed", nothingTyped),
     ]
@@ -14,22 +14,12 @@ extension ToolbarCheck {
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }
         let (app, session, dock, _) = try recording(rig)
-        app.handle(.tool(.eraser))
-        try VoiceCheck.expect(!dock.offersClear, "Clear must stay away with nothing to clear")
-        app.handle(.tool(.pen))
+        let clear = try VoiceCheck.button("Clear marks on this screen", in: dock.tools)
+        try VoiceCheck.expect(!clear.isEnabled, "Clear must stay off with nothing to clear")
         await line(session, y: 100)
         await line(session, y: 140)
-        try VoiceCheck.expect(!dock.offersClear && dock.noticeText == nil, "Clear must wait for the Eraser")
-        app.handle(.tool(.eraser))
-        dock.view.frame = CGRect(origin: .zero, size: dock.view.fittingSize)
-        dock.view.layoutSubtreeIfNeeded()
-        let clear = try VoiceCheck.button("Clear marks on this screen", in: dock.view)
-        let eraser = try VoiceCheck.button("Eraser", in: dock.view)
-        let at = clear.convert(clear.bounds, to: dock.view)
-        let under = eraser.convert(eraser.bounds, to: dock.view)
-        try VoiceCheck.expect(abs(at.midX - under.midX) < 1 && at.minY >= under.maxY && at.minY - under.maxY < 24
-                              && at.width <= 30 && clear.toolTip == "Clear marks on this screen" && dock.noticeText == nil,
-                              "Clear must be one small button right above the Eraser, got \(at) over \(under)")
+        try VoiceCheck.expect(clear.isEnabled && clear.toolTip == "Clear marks on this screen" && dock.noticeText == nil,
+                              "Clear must work with any tool once marks are on screen")
         clear.performClick(nil)
         try VoiceCheck.expect(session.marks.count == 0 && !dock.offersClear && dock.noticeText == "Cleared 2 marks"
                               && dock.noticeActions == ["Undo"] && dock.noticeCountdown == "5",
@@ -40,7 +30,7 @@ extension ToolbarCheck {
         fresh.view.frame = CGRect(origin: .zero, size: fresh.view.fittingSize)
         fresh.view.layoutSubtreeIfNeeded()
         let width = try JourneyCheck.unwrap(VoiceCheck.subviews(of: fresh.view).compactMap { $0 as? NoticePill }.first).bounds.width
-        try VoiceCheck.expect(width * 2 < fresh.view.bounds.width, "The notice must hug its words, got \(width) wide in \(fresh.view.bounds.width)")
+        try VoiceCheck.expect(width + 20 < fresh.view.bounds.width, "The notice must hug its words, got \(width) wide in \(fresh.view.bounds.width)")
         try await VoiceCheck.waitUntil("the countdown reaches 4", seconds: 3) { dock.noticeCountdown == "4" }
         app.undoClear()
         try VoiceCheck.expect(session.marks.count == 2 && session.visibleMarks.count == 2 && dock.noticeText == nil, "Undo must bring both marks back")
@@ -52,6 +42,46 @@ extension ToolbarCheck {
         try await VoiceCheck.waitUntil("the notice leaves after the countdown", seconds: 8) { dock.noticeText == nil }
         try VoiceCheck.expect(session.marks.count == 0 && app.cleared == nil, "The marks must stay cleared")
         app.teardown()
+    }
+
+    static func twoBars() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig)
+        func labels(_ view: NSView) -> [String] {
+            VoiceCheck.subviews(of: view).compactMap { ($0 as? DockButton)?.label }
+        }
+        try VoiceCheck.expect(labels(dock.tools) == ["Use the app", "Pen", "Arrow", "Rectangle", "Pin", "Eraser", "Undo", "Redo",
+                                                     "Clear marks on this screen"]
+                              && labels(dock.view) == ["Captures", "New screenshot", "Voice", "Pause", "Cancel", "Finish"],
+                              "Drawing must be on the rail and the recording on the bar, got \(labels(dock.tools)) and \(labels(dock.view))")
+        let screen = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == 1
+        }
+        let area = try screen?.visibleFrame ?? JourneyCheck.unwrap(app.anchor).frame
+        let rail = app.rail.frame
+        try VoiceCheck.expect(app.rail.contentView === dock.tools && rail.minX == area.minX + 22 && abs(rail.midY - area.midY) <= 1
+                              && rail.height > rail.width * 5 && abs(app.dock.frame.midX - area.midX) <= 1 && app.dock.frame.minY == area.minY + 26,
+                              "The rail must stand at the left edge and the bar at the bottom, got \(rail) and \(app.dock.frame) in \(area)")
+        await line(session, y: 100)
+        await app.openReview()
+        try VoiceCheck.expect(app.rail.contentView == nil, "Review must take the rail away")
+        app.resume()
+        try VoiceCheck.expect(app.rail.contentView === dock.tools, "Resuming must bring the rail back")
+        app.teardown()
+        try VoiceCheck.expect(app.rail.contentView == nil && !app.rail.isVisible, "Ending the capture must take the rail away")
+
+        let away = CGRect(x: -20_000, y: -20_000, width: 60, height: 60)
+        let (main, side) = (OverlayPanel(frame: away), OverlayPanel(frame: away))
+        side.contentView = nil
+        main.companion = side
+        main.orderFrontRegardless()
+        try VoiceCheck.expect(main.isVisible && !side.isVisible, "An empty rail must stay hidden")
+        side.contentView = NSView()
+        main.orderFrontRegardless()
+        try VoiceCheck.expect(side.isVisible, "The rail must come up with the bar")
+        main.orderOut(nil)
+        try VoiceCheck.expect(!side.isVisible, "The rail must go with the bar")
     }
 
     static func hover(_ view: NSView, _ on: Bool) throws {
@@ -163,7 +193,10 @@ extension ToolbarCheck {
                 try VoiceCheck.expect(viewer.clicked(in: nil, at: .zero), "The click that closes the preview must not also draw")
             }),
             ("a tool key", true, { _ = $0.key(try ShortcutCheck.event(kVK_ANSI_A, "a")) }),
-            ("a toolbar button", true, { _ in try VoiceCheck.button("Arrow", in: dock.view).performClick(nil) }),
+            ("a click on the rail", false, { viewer in
+                try VoiceCheck.expect(!viewer.clicked(in: app.rail, at: .zero), "A click on the rail must also press its button")
+            }),
+            ("a toolbar button", true, { _ in try VoiceCheck.button("Arrow", in: dock.tools).performClick(nil) }),
         ]
         for (name, arms, close) in ways {
             app.handle(.tool(.pen))
