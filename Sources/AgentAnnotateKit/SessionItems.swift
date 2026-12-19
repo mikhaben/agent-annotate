@@ -76,16 +76,36 @@ extension SpokenNotes {
 
 extension SessionStore {
     func remove(_ item: SessionItem, from id: String) async throws -> ItemRemoval {
-        let (removal, files) = try await write { root -> (ItemRemoval, [String]) in
-            let folder = root.appendingPathComponent(id, isDirectory: true)
-            guard let change = Self.load(folder, created: .distantPast).manifest?.removing(item) else { return (.missing, []) }
-            guard !change.manifest.isEmpty else { return (.lastItem, []) }
-            try Self.write(change.manifest, in: folder)
-            return (.removed, change.files)
+        let deleted: (removal: ItemRemoval, files: URL?)
+        do {
+            deleted = try await write { root in
+                let folder = root.appendingPathComponent(id, isDirectory: true)
+                guard let change = Self.load(folder, created: .distantPast).manifest?.removing(item) else { return (.missing, nil) }
+                guard !change.manifest.isEmpty else { return (.lastItem, nil) }
+                try Self.write(change.manifest, in: folder)
+                return (.removed, try Self.setAside(change.files, from: folder, root: root))
+            }
+        } catch {
+            contentsChanged(id)
+            throw error
         }
-        guard case .removed = removal else { return removal }
-        defer { contentsChanged(id) }
-        for name in files { try discardFile(name, of: id) }
-        return removal
+        guard let files = deleted.files else { return deleted.removal }
+        contentsChanged(id)
+        try discardDeleted(files)
+        return deleted.removal
+    }
+
+    private nonisolated static func setAside(_ names: [String], from folder: URL, root: URL) throws -> URL {
+        let files = FileManager.default
+        let aside = root.appendingPathComponent(deletedPrefix + UUID().uuidString, isDirectory: true)
+        do {
+            try files.createDirectory(at: aside, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            for name in names where files.fileExists(atPath: folder.appendingPathComponent(name).path) {
+                try files.moveItem(at: folder.appendingPathComponent(name), to: aside.appendingPathComponent(name))
+            }
+        } catch {
+            throw HistorySaveFailure(reason: "\(names.joined(separator: ", ")) is out of the session but still in its folder: \(error.localizedDescription)")
+        }
+        return aside
     }
 }

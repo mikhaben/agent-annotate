@@ -38,6 +38,7 @@ final class SessionStore: SessionArchive {
     static let thumbnailBudget = 48 * 1024 * 1024
     nonisolated static let stagingPrefix = ".incoming-"
     nonisolated static let replacedPrefix = ".replaced-"
+    nonisolated static let deletedPrefix = ".deleted-"
     nonisolated static let recoveredTarget = "Recovered video"
 
     let root: URL
@@ -325,14 +326,15 @@ final class SessionStore: SessionArchive {
         changed?()
     }
 
-    func discardFile(_ name: String, of id: String) throws {
-        let file = root.appendingPathComponent(id, isDirectory: true).appendingPathComponent(name)
-        guard files.fileExists(atPath: file.path) else { return }
-        do {
-            try discard(file)
-        } catch {
-            throw HistorySaveFailure(reason: "\(name) is out of the session but still in its folder: \(error.localizedDescription)")
+    func discardDeleted(_ folder: URL) throws {
+        for name in try files.contentsOfDirectory(atPath: folder.path) {
+            do {
+                try discard(folder.appendingPathComponent(name))
+            } catch {
+                throw HistorySaveFailure(reason: "\(name) could not go to the Trash, and Annotate tries again the next time it opens: \(error.localizedDescription)")
+            }
         }
+        try files.removeItem(at: folder)
     }
 
     func expired(before cutoff: Date, keeping: Set<String>) -> [StoredSession] {
@@ -352,6 +354,9 @@ final class SessionStore: SessionArchive {
             } catch {
                 failure = HistorySaveFailure.describe(error, root: root, free: freeSpace())
             }
+        }
+        for deleted in leftovers(Self.deletedPrefix) {
+            do { try discardDeleted(deleted) } catch { failure = HistorySaveFailure.describe(error, root: root, free: freeSpace()) }
         }
         for staging in leftovers(Self.stagingPrefix) {
             do {

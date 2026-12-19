@@ -450,6 +450,13 @@ extension AnnotateApp {
                    "5 · Return while asking must keep the session, not finish it")
         try expect(app.key(event) && app.askingDiscard && app.key(event) && !app.askingDiscard && app.session === session,
                    "5 · A second Escape must keep the session")
+        let (tool, marks) = (session.tool, session.marksOnScreen)
+        for label in ["Arrow", "Clear marks on this screen", "Pause"] {
+            try expect(app.key(event) && app.askingDiscard, "5 · Escape must ask again")
+            try button(label, in: label == "Pause" ? recording.view : recording.tools).performClick(nil)
+            try expect(!app.askingDiscard && session.tool == tool && session.marksOnScreen == marks && session.phase == .recording,
+                       "5 · \(label) while asking must only keep the session")
+        }
         app.installHistory()
         try button("Captures", in: recording.view).performClick(nil)
         await app.openingCaptures?.value

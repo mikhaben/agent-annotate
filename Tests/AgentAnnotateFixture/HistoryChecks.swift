@@ -135,6 +135,7 @@ extension AnnotateApp {
         try await checkSessionDetail()
         try await checkItemRemoval()
         try await checkItemRemovalWhileTranscribing()
+        try await checkItemRemovalDuringSave()
         try await checkViewer()
         print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, long list, detail, deleting items one by one, viewer and Transcribe again checks passed")
     }

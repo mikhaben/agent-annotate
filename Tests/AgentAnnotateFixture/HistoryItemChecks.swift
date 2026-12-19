@@ -115,4 +115,45 @@ extension AnnotateApp {
                                 "Deleted words must stay deleted, with no notice")
         app.settings?.window.close()
     }
+
+    private static func holdMainThread() { Thread.sleep(forTimeInterval: 1) }
+
+    static func checkItemRemovalDuringSave() async throws {
+        let root = try HistoryCheck.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(root: root) { try FileManager.default.removeItem(at: $0) }
+        let started = Date.now
+        try await store.save(try HistoryCheck.session(started: started, shots: 3))
+        let id = try JourneyCheck.unwrap(store.sessions().first?.id)
+        let removing = Task { try await store.remove(.screenshot("2.png"), from: id) }
+        let saving = Task { try await store.save(try HistoryCheck.session(started: started, target: "Again", shots: 3)) }
+        await Task.yield()
+        holdMainThread()
+        _ = try await removing.value
+        try await saving.value
+        let saved = try JourneyCheck.unwrap(store.session(id))
+        let names = try JourneyCheck.unwrap(saved.manifest).screenshots
+        try HistoryCheck.expect(saved.title == "Again" && names.count == 3
+                                && names.allSatisfy { FileManager.default.fileExists(atPath: saved.file($0).path) },
+                                "Deleting an item must not take a file of the save that follows it")
+
+        var refuses = true
+        let stubborn = SessionStore(root: root) { url in
+            if refuses { throw VoiceFailure(message: "The Trash is full") }
+            try FileManager.default.removeItem(at: url)
+        }
+        func left() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix(SessionStore.deletedPrefix) }
+        }
+        do {
+            _ = try await stubborn.remove(.screenshot("1.png"), from: id)
+            throw VoiceFailure(message: "A file that can't reach the Trash must be reported")
+        } catch let failure as HistorySaveFailure {
+            try HistoryCheck.expect(failure.reason.hasPrefix("1.png could not go to the Trash"), "The alert must name the file, got \(failure.reason)")
+        }
+        try HistoryCheck.expect(stubborn.session(id)?.manifest?.screenshots == ["2.png", "3.png"] && (try left()).count == 1,
+                                "A refused file must leave the session and wait for the next launch")
+        refuses = false
+        try HistoryCheck.expect(stubborn.recover() == nil && (try left()).isEmpty, "The next launch must finish the deletion")
+    }
 }

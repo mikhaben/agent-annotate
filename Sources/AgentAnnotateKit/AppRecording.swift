@@ -166,6 +166,10 @@ extension AnnotateApp {
 
     func handle(_ action: DockAction) {
         guard let session else { return }
+        if askingDiscard {
+            keepSession()
+            return
+        }
         copyNotice = nil
         switch action {
         case .tool, .undo, .redo, .pause, .newScreenshot, .voice, .clear:
@@ -209,11 +213,7 @@ extension AnnotateApp {
             guard session.phase != .review else { return }
             openCaptures(session)
         case .finish:
-            if askingDiscard {
-                keepSession()
-            } else {
-                finish()
-            }
+            finish()
         case .cancel:
             cancelRequested()
         }
