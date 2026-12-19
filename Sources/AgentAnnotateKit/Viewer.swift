@@ -43,6 +43,8 @@ final class SessionViewer {
     private var pinned: String?
     private var monitors: [Any] = []
     private var closings = 0
+    private(set) var loading: Task<Void, Never>?
+    private(set) weak var flying: NSPanel?
     private unowned let app: AnnotateApp
 
     init(app: AnnotateApp) {
@@ -60,8 +62,12 @@ final class SessionViewer {
     }
 
     private func makeContent() -> NSView {
-        let root = Surface(fill: Theme.popover, radius: Theme.popoverRadius, ring: Theme.popoverRing)
-        root.translatesAutoresizingMaskIntoConstraints = true
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = Theme.popover.cgColor
+        root.layer?.cornerRadius = Theme.popoverRadius
+        root.layer?.borderColor = Theme.popoverRing.cgColor
+        root.layer?.borderWidth = 1
         counter.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .medium)
         counter.setContentCompressionResistancePriority(.required, for: .horizontal)
         picture.imageScaling = .scaleProportionallyUpOrDown
@@ -135,6 +141,7 @@ final class SessionViewer {
         if let begin = timeline?.start(of: index) { player?.seek(begin) }
         let opens = !isOpen
         isOpen = true
+        if opens { picture.image = nil }
         if let place = place(app) { panel.setFrame(place, display: false) }
         refresh()
         if opens { open(from: thumbnail) }
@@ -145,7 +152,7 @@ final class SessionViewer {
         let center = home.map { CGPoint(x: $0.midX, y: $0.midY) }
         let screen = center.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main
         guard let screen else { return nil }
-        let shots = (0..<count).compactMap { pixelSize($0) }.map {
+        let shots = headers.compactMap { $0.flatMap(Self.pngSize) }.map {
             CGSize(width: $0.width / screen.backingScaleFactor, height: $0.height / screen.backingScaleFactor)
         }
         return Self.frame(for: shots, live: isLive, reading: wordsTall.constant + barTall.constant, in: screen.visibleFrame,
@@ -169,16 +176,29 @@ final class SessionViewer {
         return CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
     }
 
-    private func pixelSize(_ index: Int) -> CGSize? {
-        let source: CGImageSource? = switch content {
-        case let .live(images): CGImageSourceCreateWithData(images[index] as CFData, nil)
-        case .stored: stored?.screenshot(index).flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }
-        case nil: nil
+    private var headers: [Data?] {
+        switch content {
+        case let .live(images): return images
+        case .stored:
+            guard let stored else { return [] }
+            return (0..<(stored.manifest?.screenshots.count ?? 0)).map { index in
+                guard let url = stored.screenshot(index), let file = try? FileHandle(forReadingFrom: url) else { return nil }
+                defer { try? file.close() }
+                return try? file.read(upToCount: Self.pngHeader)
+            }
+        case nil: return []
         }
-        guard let source, let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = facts[kCGImagePropertyPixelWidth] as? CGFloat,
-              let height = facts[kCGImagePropertyPixelHeight] as? CGFloat, width > 0, height > 0 else { return nil }
-        return CGSize(width: width, height: height)
+    }
+
+    nonisolated static let pngHeader = 24
+
+    nonisolated static func pngSize(_ png: Data) -> CGSize? {
+        let header = Array(png.prefix(pngHeader))
+        guard header.count == pngHeader, header.starts(with: [0x89, 0x50, 0x4E, 0x47]),
+              Array(header[12..<16]) == Array("IHDR".utf8) else { return nil }
+        let numbers = [header[16..<20], header[20..<24]].map { $0.reduce(0) { $0 << 8 | Int($1) } }
+        guard numbers[0] > 0, numbers[1] > 0 else { return nil }
+        return CGSize(width: numbers[0], height: numbers[1])
     }
 
     private func open(from thumbnail: CGRect?) {
@@ -191,13 +211,26 @@ final class SessionViewer {
             return
         }
         Motion.fade(panel, to: 1, over: Motion.standard)
-        if let thumbnail, !Motion.reduced() { fly(from: thumbnail) }
+        if let thumbnail, !Motion.reduced() { flyOnceLoaded(from: thumbnail) }
         watchClicks()
     }
 
-    private func fly(from thumbnail: CGRect) {
+    private func flyOnceLoaded(from thumbnail: CGRect) {
+        let turn = closings
+        let first = index
+        Task { [weak self] in
+            while let loading = self?.loading {
+                await loading.value
+                guard let self, isOpen, closings == turn, index == first else { return }
+                guard self.loading == loading else { continue }
+                if let image = picture.image { fly(image, from: thumbnail) }
+                return
+            }
+        }
+    }
+
+    private func fly(_ image: NSImage, from thumbnail: CGRect) {
         panel.contentView?.layoutSubtreeIfNeeded()
-        guard let image = picture.image else { return }
         let box = panel.convertToScreen(picture.convert(picture.bounds, to: nil))
         let scale = min(box.width / image.size.width, box.height / image.size.height)
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
@@ -225,6 +258,7 @@ final class SessionViewer {
         flight.animations = [grow, travel]
         flight.duration = Motion.standard
         flight.timingFunction = Motion.curve
+        flying = sky
         sky.orderFrontRegardless()
         CATransaction.begin()
         CATransaction.setCompletionBlock { MainActor.assumeIsolated { Motion.fade(sky, to: 0) { sky.orderOut(nil) } } }
@@ -304,7 +338,7 @@ final class SessionViewer {
         counter.stringValue = "Screenshot \(index + 1) of \(count)"
         back.isHidden = count < 2
         forward.isHidden = count < 2
-        picture.image = image(index)
+        showPicture()
         back.isEnabled = index > 0
         forward.isEnabled = index < count - 1
         copy.isEnabled = count > 0
@@ -332,7 +366,16 @@ final class SessionViewer {
         return manifest.untranscribed ? Self.untranscribedWords : Self.silentWords
     }
 
-    func image(_ index: Int) -> NSImage? { data(index).flatMap(NSImage.init(data:)) }
+    private func showPicture() {
+        loading?.cancel()
+        let shown = data(index)
+        let space = (panel.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
+        loading = Task { [weak self] in
+            let image = await ShownPicture.decode(shown, for: space)
+            guard !Task.isCancelled, let self, isOpen else { return }
+            picture.image = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        }
+    }
 
     func data(_ index: Int) -> Data? {
         switch content {
@@ -379,11 +422,15 @@ final class SessionViewer {
         isOpen = false
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
+        loading?.cancel()
         player?.stop()
         toast.dismiss()
         unpin()
         content = nil
-        guard panel.isVisible else { return }
+        guard panel.isVisible else {
+            picture.image = nil
+            return
+        }
         if panel.isKeyWindow, let home, home.isVisible { home.makeKey() }
         panel.ignoresMouseEvents = true
         closings += 1
@@ -391,6 +438,7 @@ final class SessionViewer {
         Motion.fade(panel, to: 0) { [weak self] in
             guard let self, closings == turn else { return }
             panel.orderOut(nil)
+            picture.image = nil
         }
     }
 

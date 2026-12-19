@@ -41,7 +41,7 @@ extension AnnotateApp {
         rig.microphone.speak([Float](repeating: 0.9, count: 16_000))
         app.handle(.pause)
         rig.microphone.speak(later)
-        app.showReview()
+        await app.openReview()
         try await VoiceCheck.waitUntil("review sends the first take") { rig.script.received.count == 1 }
         app.resume()
         try await VoiceCheck.waitUntil("resuming from review opens a new take") { rig.microphone.opened == 2 }
@@ -99,13 +99,13 @@ extension AnnotateApp {
         rig.clock = 1_700_000_000
         rig.releaseShots()
         await session.pendingMark?.value
-        app.showReview()
+        await app.openReview()
         try await VoiceCheck.waitUntil("review sends the first take") { rig.script.received.count == 1 }
         app.resume()
         try await VoiceCheck.waitUntil("resuming opens a second take") { rig.microphone.opened == 2 }
         rig.clock = 4_000_000_000
         try await VoiceCheck.mark(session)
-        app.showReview()
+        await app.openReview()
         try await VoiceCheck.waitUntil("both takes are transcribed") { app.voice?.isPending == false && app.voice?.spoken.count == 2 }
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
         try VoiceCheck.expect(review.spokenText == "Spoken notes:\nHello header\n[2] footer",
@@ -149,7 +149,7 @@ extension AnnotateApp {
         _ = reviewing.attachVoiceFixture(reviewed)
         try await VoiceCheck.mark(reviewed)
         try await VoiceCheck.waitUntil("the microphone opens") { held.microphone.isOpen }
-        reviewing.showReview()
+        await reviewing.openReview()
         guard let review = reviewing.review else { throw VoiceFailure(message: "Review must open") }
         try await VoiceCheck.waitUntil("review sends the take") { held.script.received.count == 1 }
         try VoiceCheck.button("Copy", in: review.view).performClick(nil)
@@ -183,7 +183,7 @@ extension AnnotateApp {
                               "Nothing half-done may be copied when transcription fails")
         let visible = [status, app.voice?.failure ?? "", app.dockNotice?.text ?? ""]
         try VoiceCheck.expect(visible.allSatisfy { !$0.contains(fixtureKey) }, "The API key leaked into a failure message")
-        app.showReview()
+        await app.openReview()
         guard let review = app.review else { throw VoiceFailure(message: "Review must open after a failed take") }
         let retry = try VoiceCheck.button("Retry", in: review.view)
         try VoiceCheck.expect((review.voiceStatusText ?? "").hasPrefix("Transcription failed: Incorrect API key provided")

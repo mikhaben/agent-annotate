@@ -16,6 +16,7 @@ final class ThumbView: NSView {
     var video = false { didSet { needsDisplay = true } }
     var placeholder = Glyph.document { didSet { needsDisplay = true } }
     var fills = true
+    private var loading: Task<Void, Never>? { didSet { needsDisplay = true } }
 
     init(width: CGFloat, height: CGFloat) {
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: height))
@@ -25,6 +26,21 @@ final class ThumbView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit { loading?.cancel() }
+
+    var isLoading: Bool { loading != nil }
+
+    func show(_ index: Int, of session: StoredSession, from store: SessionStore, maxPixels: Int) {
+        image = store.readyThumbnail(session, index, maxPixels: maxPixels)
+        guard image == nil else { return }
+        loading = Task { [weak self] in
+            let thumbnail = await store.thumbnail(session, index, maxPixels: maxPixels)
+            guard !Task.isCancelled, let self else { return }
+            image = thumbnail
+            loading = nil
+        }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let radius: CGFloat = 8
@@ -42,7 +58,7 @@ final class ThumbView: NSView {
             context.interpolationQuality = .high
             context.draw(image, in: rect)
             context.restoreGState()
-        } else {
+        } else if !isLoading {
             placeholder.draw(in: CGRect(x: bounds.midX - 11, y: bounds.midY - 11, width: 22, height: 22), color: Theme.inkFaint)
         }
         guard video else { return }
@@ -77,23 +93,17 @@ final class SessionRowView: HoverControl {
     let trailing: TileButton
 
     @MainActor
-    init(_ session: StoredSession, thumbnail: CGImage?, time: String, trailing: TileButton, open: @escaping () -> Void) {
+    init(_ session: StoredSession, time: String, trailing: TileButton, open: @escaping () -> Void) {
         self.session = session
         self.trailing = trailing
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier("session " + session.id)
         setAccessibilityRole(.button)
         onPress = open
-        thumb.image = thumbnail
         thumb.video = session.manifest?.video != nil
         thumb.placeholder = session.manifest == nil ? .alert : .document
         let title = text(session.title, weight: .semibold)
-        let detail: String
-        switch session.content {
-        case let .readable(manifest): detail = manifest.contents
-        case let .unreadable(reason): detail = reason
-        }
-        let contents = text(detail, size: 13, color: session.manifest == nil ? Theme.attentionInk : Theme.inkFaint)
+        let contents = text(Self.detail(session), size: 13, color: session.manifest == nil ? Theme.attentionInk : Theme.inkFaint)
         let clock = text(time, size: 12.5, color: Theme.inkFaint)
         clock.font = Theme.mono(12.5)
         clock.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -102,7 +112,18 @@ final class SessionRowView: HoverControl {
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let row = stack([thumb, labels, spacer, clock, trailing], spacing: 14)
         pin(row, inside: self, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 12))
-        setAccessibilityLabel("\(session.title), \(detail), \(time)")
+        setAccessibilityLabel(Self.label(session))
+    }
+
+    private static func detail(_ session: StoredSession) -> String {
+        switch session.content {
+        case let .readable(manifest): manifest.contents
+        case let .unreadable(reason): reason
+        }
+    }
+
+    static func label(_ session: StoredSession) -> String {
+        "\(session.title), \(detail(session)), \(HistoryPage.time(session.date))"
     }
 
     required init?(coder: NSCoder) { nil }
@@ -123,8 +144,18 @@ final class HistoryPage: SettingsPage {
     private(set) var selected: String?
     private(set) var detail: SessionDetail?
     private(set) var purgeNote: String?
-    private(set) var rows: [SessionRowView] = []
+    private var list: HistoryList?
+    private var shown: Shown?
     private unowned let app: AnnotateApp
+
+    private struct Shown: Equatable {
+        let sessions: [StoredSession]
+        let purgeNote: String?
+        let retentionDays: Int
+        let today: Date
+        let locale: Locale
+        let zone: TimeZone
+    }
 
     init(app: AnnotateApp) {
         self.app = app
@@ -137,8 +168,11 @@ final class HistoryPage: SettingsPage {
 
     var keeper: HistoryKeeper? { app.history }
 
+    var rows: [SessionRowView] { list?.rows ?? [] }
+
     func refresh() {
         guard let keeper else {
+            shown = nil
             render(unavailable: true)
             return
         }
@@ -156,7 +190,15 @@ final class HistoryPage: SettingsPage {
             closeDetail()
         }
         if selected.map({ id in !sessions.contains { $0.id == id } }) ?? true { selected = sessions.first?.id }
+        let next = Shown(sessions: sessions, purgeNote: purgeNote, retentionDays: keeper.retentionDays,
+                         today: Calendar.current.startOfDay(for: .now), locale: .current, zone: .current)
+        if next == shown {
+            updateSelection()
+            if let window = content.window, window.firstResponder === window { window.makeFirstResponder(content) }
+            return
+        }
         render(unavailable: false)
+        shown = next
     }
 
     func leave() {
@@ -165,7 +207,7 @@ final class HistoryPage: SettingsPage {
 
     private func render(unavailable: Bool) {
         for view in content.subviews { view.removeFromSuperview() }
-        rows = []
+        list = nil
         let keep = TileButton("Kept \(keeper?.retentionDays ?? HistoryKeeper.defaultRetention) days", glyph: .clock,
                               style: .ghost, height: 30) { [weak app] in app?.showSettings(.general) }
         let spacer = NSView()
@@ -184,11 +226,15 @@ final class HistoryPage: SettingsPage {
             parts.append(empty("No sessions yet",
                                detail: "Finished sessions stay here for \(keeper?.retentionDays ?? HistoryKeeper.defaultRetention) days."))
         } else {
-            parts.append(column(groups(), spacing: 22))
+            let list = HistoryList(sessions, makeRow: { [unowned self] in row($0) }, open: { [weak self] in self?.choose($0) })
+            self.list = list
+            parts.append(list)
         }
         let page = column(parts, spacing: 20)
         pin(page, inside: content)
         updateSelection()
+        content.window?.contentView?.layoutSubtreeIfNeeded()
+        list?.mountVisibleRows()
         content.window?.makeFirstResponder(content)
     }
 
@@ -209,26 +255,6 @@ final class HistoryPage: SettingsPage {
         return holder
     }
 
-    private func groups() -> [NSView] {
-        var result: [NSView] = []
-        var day: String?
-        var members: [NSView] = []
-        func flush() {
-            if let day { result.append(group(day, members)) }
-            members = []
-        }
-        for session in sessions {
-            let label = Self.day(session.date)
-            if label != day {
-                flush()
-                day = label
-            }
-            members.append(row(session))
-        }
-        flush()
-        return result
-    }
-
     private func row(_ session: StoredSession) -> SessionRowView {
         let time = Self.time(session.date)
         let trailing: TileButton
@@ -240,18 +266,17 @@ final class HistoryPage: SettingsPage {
             trailing = CopyButton.make("Copy session from \(time)") { [weak app] in app?.copyStored(session) == true }
             trailing.isHidden = session.manifest?.canCopy != true
         }
-        let thumbnail = keeper?.store.thumbnail(session, 0, maxPixels: 240)
-        let row = SessionRowView(session, thumbnail: thumbnail, time: time, trailing: trailing) { [weak self] in
-            self?.selected = session.id
-            self?.open(session.id)
-        }
-        rows.append(row)
+        let row = SessionRowView(session, time: time, trailing: trailing) { [weak self] in self?.choose(session) }
+        if let store = keeper?.store, session.screenshot(0) != nil { row.thumb.show(0, of: session, from: store, maxPixels: 240) }
         return row
     }
 
-    private func updateSelection() {
-        for row in rows { row.selected = row.session.id == selected }
+    private func choose(_ session: StoredSession) {
+        selected = session.id
+        open(session.id)
     }
+
+    private func updateSelection() { list?.selected = selected }
 
     func open(_ id: String) {
         guard let session = sessions.first(where: { $0.id == id }), session.manifest != nil, let keeper else {
@@ -264,7 +289,8 @@ final class HistoryPage: SettingsPage {
         let detail = SessionDetail(app: app, session: session, page: self)
         self.detail = detail
         for view in content.subviews { view.removeFromSuperview() }
-        rows = []
+        list = nil
+        shown = nil
         pin(detail.view, inside: content)
         detail.update(session)
         content.window?.makeFirstResponder(content)

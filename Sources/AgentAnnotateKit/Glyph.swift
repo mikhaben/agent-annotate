@@ -143,9 +143,26 @@ enum Glyph {
         return image
     }
 
+    private struct Look: Hashable {
+        let glyph: Glyph
+        let color: NSColor
+        let stroke: CGFloat
+    }
+
+    @MainActor private static var parsed: [Look: NSImage] = [:]
+
+    @MainActor
+    private func parsedImage(_ color: NSColor, stroke: CGFloat) -> NSImage {
+        let look = Look(glyph: self, color: color, stroke: stroke)
+        if let ready = Self.parsed[look] { return ready }
+        let made = image(color, stroke: stroke)
+        Self.parsed[look] = made
+        return made
+    }
+
     @MainActor
     func draw(in rect: CGRect, color: NSColor, stroke: CGFloat = 2) {
-        image(color, stroke: stroke).draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
-                                          respectFlipped: true, hints: nil)
+        parsedImage(color, stroke: stroke).draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
+                                                 respectFlipped: true, hints: nil)
     }
 }

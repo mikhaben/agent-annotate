@@ -80,9 +80,8 @@ final class InkSheet {
     private final class Page {
         let surface: IOSurface
         let context: CGContext
-        var marks: [InkMark] = []
 
-        init?(size: CGSize, scale: CGFloat) {
+        init?(_ marks: [InkMark], size: CGSize, scale: CGFloat) {
             let width = Int((size.width * scale).rounded(.up))
             let height = Int((size.height * scale).rounded(.up))
             guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -93,30 +92,23 @@ final class InkSheet {
                                           bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                                               | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
             IOSurfaceSetValue(surface, kIOSurfaceColorSpace, CGColorSpace.sRGB)
+            surface.lock(options: [], seed: nil)
+            context.clear(CGRect(x: 0, y: 0, width: width, height: height))
             context.scaleBy(x: scale, y: scale)
+            InkDrawing.draw(marks, in: context)
+            surface.unlock(options: [], seed: nil)
             self.surface = surface
             self.context = context
-        }
-
-        func draw(_ next: [InkMark], in bounds: CGRect) {
-            surface.lock(options: [], seed: nil)
-            if !next.starts(with: marks) || marks.isEmpty {
-                context.clear(bounds)
-                marks = []
-            }
-            InkDrawing.draw(Array(next.dropFirst(marks.count)), in: context)
-            surface.unlock(options: [], seed: nil)
-            marks = next
         }
     }
 
     let layer = CALayer()
     private(set) var marks: [InkMark] = []
-    private(set) var redraws = 0
+    private(set) var pages = 0
+    private(set) var painting: Task<Void, Never>?
     private let size: CGSize
     private let scale: CGFloat
-    private var front: Page?
-    private var back: Page?
+    private var page: Page?
 
     init(size: CGSize, scale: CGFloat) {
         self.size = size
@@ -126,19 +118,39 @@ final class InkSheet {
     }
 
     func show(_ next: [InkMark]) {
-        guard next != marks else { return }
-        if !next.starts(with: marks) { redraws += 1 }
-        marks = next
-        var page = back
-        if page == nil || page?.surface.isInUse == true { page = Page(size: size, scale: scale) }
-        guard let page else { return }
-        page.draw(next, in: layer.bounds)
-        back = front
-        front = page
-        Motion.still { layer.contents = page.surface }
+        painting?.cancel()
+        painting = nil
+        guard next != marks, let page = Page(next, size: size, scale: scale) else { return }
+        turn(to: page, with: next)
     }
 
-    var picture: CGImage? { front?.context.makeImage() }
+    func paint(_ next: [InkMark], shown: @escaping () -> Void) {
+        painting?.cancel()
+        painting = Task { [weak self, size, scale] in
+            let page = await Self.page(next, size: size, scale: scale)
+            guard !Task.isCancelled, let self else { return }
+            painting = nil
+            guard let page else { return }
+            Motion.still {
+                turn(to: page, with: next)
+                shown()
+            }
+        }
+    }
+
+    @concurrent
+    private static func page(_ marks: [InkMark], size: CGSize, scale: CGFloat) async -> sending Page? {
+        Page(marks, size: size, scale: scale)
+    }
+
+    private func turn(to next: Page, with marks: [InkMark]) {
+        page = next
+        pages += 1
+        self.marks = marks
+        Motion.still { layer.contents = next.surface }
+    }
+
+    var picture: CGImage? { page?.context.makeImage() }
 }
 
 final class InkView: NSView {
@@ -219,6 +231,14 @@ final class InkView: NSView {
         }
     }
 
+    private func openSheet() -> InkSheet {
+        if let sheet { return sheet }
+        let sheet = InkSheet(size: bounds.size, scale: scale)
+        self.sheet = sheet
+        Motion.still { ink.insertSublayer(sheet.layer, at: 0) }
+        return sheet
+    }
+
     private func settleSheet() {
         Motion.still {
             arriving?.layer.removeFromSuperlayer()
@@ -227,12 +247,21 @@ final class InkView: NSView {
                 dropSheet()
                 return
             }
-            if sheet == nil {
-                let sheet = InkSheet(size: bounds.size, scale: scale)
-                self.sheet = sheet
-                ink.insertSublayer(sheet.layer, at: 0)
-            }
-            sheet?.show(settled)
+            openSheet().show(settled)
+        }
+    }
+
+    private func land() {
+        let sheet = openSheet()
+        arriving = replace(arriving, with: settled.filter { mark in !sheet.marks.contains { $0.isSame(as: mark) } })
+        absorbArriving()
+    }
+
+    private func absorbArriving() {
+        guard let group = arriving else { return }
+        openSheet().paint(settled) { [weak self, weak group] in
+            guard let self, let group, arriving === group else { return }
+            arriving = replace(group, with: [])
         }
     }
 
@@ -256,31 +285,36 @@ final class InkView: NSView {
         if doomed?.marks ?? [] != erasing { doomed = replace(doomed, with: erasing, covers: true) }
         guard !next.elementsEqual(before, by: { $0.isSame(as: $1) }) else { return Leaving() }
         let gone = before.filter { mark in !next.contains { $0.isSame(as: mark) } }
-        if next.isEmpty, let sheet, !gone.contains(where: \.doomed) {
+        if next.isEmpty, let sheet, arriving == nil, !gone.contains(where: \.doomed) {
             dropSheet()
             settleSheet()
             return Leaving(marks: gone, sheet: sheet)
         }
         let added = next.filter { mark in !before.contains { $0.isSame(as: mark) } }
         let drawn = added.count == 1 && added[0].looks(like: live?.marks.last)
-        if fades, !added.isEmpty, !drawn { arrive(added) } else { settleSheet() }
+        if drawn, gone.isEmpty {
+            land()
+        } else if fades, !added.isEmpty, !drawn {
+            arrive(added)
+        } else {
+            settleSheet()
+        }
         return Leaving(marks: gone)
     }
 
     private func arrive(_ marks: [InkMark]) {
-        settleSheet()
-        guard let sheet else { return }
         if marks.count == shown.count {
-            Motion.fade(sheet.layer, from: 0, to: 1)
+            settleSheet()
+            if let sheet { Motion.fade(sheet.layer, from: 0, to: 1) }
             return
         }
-        sheet.show(settled.filter { mark in !marks.contains { $0.isSame(as: mark) } })
-        let group = replace(nil, with: marks)
+        openSheet().show(settled.filter { mark in !marks.contains { $0.isSame(as: mark) } })
+        let group = replace(arriving, with: marks)
         arriving = group
         guard let group else { return }
         Motion.fade(group.layer, from: 0, to: 1) { [weak self, weak group] in
             guard let self, let group, arriving === group else { return }
-            settleSheet()
+            absorbArriving()
         }
     }
 

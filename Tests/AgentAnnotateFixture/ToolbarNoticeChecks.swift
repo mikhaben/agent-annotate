@@ -6,7 +6,8 @@ import Carbon.HIToolbox
 extension ToolbarCheck {
     static let noticeChecks: [(String, @MainActor () async throws -> Void)] = [
         ("Clear marks", clearMarks), ("countdowns", countdowns), ("removed screenshot", removedScreenshot),
-        ("preview size", previewSize), ("preview closes", previewCloses), ("fades", fades), ("nothing typed", nothingTyped),
+        ("preview size", previewSize), ("preview closes", previewCloses),
+        ("preview opens from its thumbnail", previewFlies), ("fades", fades), ("nothing typed", nothingTyped),
     ]
 
     static func clearMarks() async throws {
@@ -113,7 +114,7 @@ extension ToolbarCheck {
         defer { rig.finish() }
         let (app, session, _, _) = try recording(rig)
         await line(session, y: 100)
-        app.showReview()
+        await app.openReview()
         let review = try JourneyCheck.unwrap(app.review)
         try VoiceCheck.button("Remove screenshot", in: review.view).performClick(nil)
         try VoiceCheck.expect(review.canUndoRemoval && review.removalCountdown == "5", "A removed screenshot must count its Undo down")
@@ -123,6 +124,10 @@ extension ToolbarCheck {
     }
 
     static func previewSize() throws {
+        let shot = try InkDrawing.png(ShotSource.render(0, size: CGSize(width: 321, height: 200), scale: 2))
+        try VoiceCheck.expect(SessionViewer.pngSize(shot) == CGSize(width: 642, height: 400) && SessionViewer.pngSize(shot.prefix(20)) == nil
+                              && SessionViewer.pngSize(Data(repeating: 7, count: 64)) == nil,
+                              "The preview must take a screenshot's size from its file and ignore a damaged one")
         let area = CGRect(x: 0, y: 0, width: 1512, height: 945)
         let dock = CGRect(x: 430, y: 26, width: 652, height: 49)
         for shot in [CGSize(width: 1512, height: 982), CGSize(width: 300, height: 200), CGSize(width: 500, height: 2400)] {
@@ -146,7 +151,7 @@ extension ToolbarCheck {
         let (app, session, dock, _) = try recording(rig)
         app.installHistory()
         await line(session, y: 100)
-        app.handle(.viewer)
+        await app.openPreview()
         let viewer = try JourneyCheck.unwrap(app.viewer)
         try VoiceCheck.expect(viewer.isOpen && viewer.isLive && session.phase == .recording, "Captures must open the preview while recording goes on")
         app.handle(.viewer)
@@ -162,7 +167,7 @@ extension ToolbarCheck {
         ]
         for (name, arms, close) in ways {
             app.handle(.tool(.pen))
-            app.handle(.viewer)
+            await app.openPreview()
             try VoiceCheck.expect(viewer.isOpen && !viewer.clicked(in: viewer.panel, at: .zero) && viewer.isOpen,
                                   "A click inside must keep the preview open before \(name)")
             try close(viewer)
@@ -172,10 +177,35 @@ extension ToolbarCheck {
             await line(session, y: 140)
             try VoiceCheck.expect(session.visibleMarks.last?.points.first?.y == 140, "Drawing must go on once the preview closes")
         }
-        app.handle(.viewer)
-        app.showReview()
+        await app.openPreview()
+        await app.openReview()
         try VoiceCheck.expect(!viewer.isOpen && session.phase == .review, "Review must close the preview")
         app.teardown()
+    }
+
+    static func previewFlies() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let away = CGPoint(x: -20_000, y: -20_000)
+        let app = rig.app(voice: false) { panel, _ in
+            panel.setFrameOrigin(away)
+            panel.orderFrontRegardless()
+        }
+        let reduced = Motion.reduced
+        defer { Motion.reduced = reduced }
+        Motion.reduced = { false }
+        app.openViewer(.live([try HistoryCheck.png(0.4, width: 1280, height: 800)]), at: 0,
+                       from: CGRect(origin: away, size: CGSize(width: 40, height: 25)))
+        let viewer = try JourneyCheck.unwrap(app.viewer)
+        defer { viewer.panel.orderOut(nil) }
+        try await VoiceCheck.waitUntil("the preview grows out of its thumbnail", seconds: 2) { viewer.flying != nil }
+        let shot = viewer.flying?.contentView?.layer?.sublayers?.first
+        try VoiceCheck.expect(shot?.contents != nil && shot?.animation(forKey: "flight") != nil && viewer.picture.image != nil,
+                              "The opening animation must carry the loaded picture")
+        try VoiceCheck.expect(viewer.flying.map { $0.frame.maxX < -10_000 } == true, "This check must stay off the screen")
+        try await VoiceCheck.waitUntil("the flight ends", seconds: 2) { viewer.flying?.isVisible != true }
+        viewer.close()
+        try await VoiceCheck.waitUntil("the closed preview lets its picture go", seconds: 2) { viewer.picture.image == nil }
     }
 
     static func fades() async throws {

@@ -294,14 +294,14 @@ enum ToolbarCheck {
 
     static func expectMatch(_ canvas: InkView, _ marks: [InkMark], _ when: String) throws {
         let expected = try picture(400) { InkDrawing.draw(marks, in: $0) }
-        guard let sheet = canvas.sheet?.picture else { throw VoiceFailure(message: "No marks are on screen \(when)") }
+        let sheet = canvas.sheet?.picture
         let shown = try picture(400) {
-            $0.draw(sheet, in: CGRect(x: 0, y: 0, width: 400, height: 400))
+            if let sheet { $0.draw(sheet, in: CGRect(x: 0, y: 0, width: 400, height: 400)) }
             for group in [canvas.arriving, canvas.live].compactMap(\.self) { group.layer.render(in: $0) }
         }
         let off = zip(expected, shown).filter { abs(Int($0) - Int($1)) > 48 }.count
         let inked = expected.filter { $0 > 0 }.count
-        try VoiceCheck.expect(sheet.width == 800 && inked > 100 && off * 5000 < inked,
+        try VoiceCheck.expect(sheet?.width ?? 800 == 800 && inked > 100 && off * 5000 < inked,
                               "The marks on screen must look like the exported ones \(when): \(off) of \(inked) inked values differ")
     }
 
@@ -319,41 +319,69 @@ enum ToolbarCheck {
         }
     }
 
-    static func layersMatch() throws {
+    static func layersMatch() async throws {
         let canvas = InkView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
         let marks = sample(20)
         for count in 1...marks.count {
             let live = InkMark(scene: 0, tool: marks[count - 1].tool, points: marks[count - 1].points, pin: marks[count - 1].pin)
             canvas.show(Array(marks.prefix(count - 1)), live: live)
+            let pages = canvas.sheet?.pages ?? 0
+            let waiting = canvas.arriving?.marks ?? []
             canvas.show(Array(marks.prefix(count)))
-            if [1, 5, 9, 20].contains(count) { try expectMatch(canvas, Array(marks.prefix(count)), "after \(count) marks") }
+            try VoiceCheck.expect(canvas.sheet?.pages == pages && canvas.arriving?.marks == waiting + [marks[count - 1]],
+                                  "Mark \(count) must land as its own layer while the picture is painted off the main thread")
+            guard [1, 5, 9, 20].contains(count) else { continue }
+            try expectMatch(canvas, Array(marks.prefix(count)), "as mark \(count) lands")
+            await canvas.sheet?.painting?.value
+            try VoiceCheck.expect(canvas.arriving == nil && canvas.sheet?.marks == Array(marks.prefix(count)),
+                                  "Mark \(count) must move into the picture once it is painted")
+            try expectMatch(canvas, Array(marks.prefix(count)), "after \(count) marks")
         }
-        try VoiceCheck.expect(canvas.sheet?.redraws == 0, "Each new mark must be added to the picture, not redraw the old ones")
+        let painted = canvas.sheet?.pages ?? 0
         var erased = marks
         let gone = erased.remove(at: 4)
-        try VoiceCheck.expect(canvas.show(erased).marks == [gone] && canvas.sheet?.redraws == 1,
+        try VoiceCheck.expect(canvas.show(erased).marks == [gone] && canvas.sheet?.pages == painted + 1,
                               "Erasing must redraw the picture once and report the mark that left so it can fade")
         try expectMatch(canvas, erased, "after one is erased")
         canvas.show(marks, fades: true)
         try VoiceCheck.expect(canvas.arriving?.marks == [gone], "A mark that returns must fade in by itself")
         try expectMatch(canvas, erased + [gone], "while the erased one returns")
+        let before = canvas.sheet?.pages ?? 0
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while canvas.arriving != nil, canvas.sheet?.painting == nil, ContinuousClock.now < deadline { await Task.yield() }
+        try VoiceCheck.expect(canvas.arriving?.marks == [gone] && canvas.sheet?.painting != nil && canvas.sheet?.pages == before,
+                              "A mark that has faded in must stay its own layer until the picture holds it")
+        await canvas.sheet?.painting?.value
+        try VoiceCheck.expect(canvas.arriving == nil && canvas.sheet?.marks == marks, "The picture must take in the mark that returned")
         canvas.show(marks.map { mark in
             var doomed = mark
             doomed.doomed = mark == marks[3]
             return doomed
         })
         try VoiceCheck.expect(canvas.doomed?.marks.count == 1, "Marks under the eraser must be covered on their own")
-        canvas.show(marks)
+        canvas.show(erased)
         let whole = canvas.sheet
         let left = canvas.show([])
-        try VoiceCheck.expect(left.sheet === whole && left.marks.count == marks.count && canvas.sheet == nil,
+        try VoiceCheck.expect(left.sheet === whole && left.marks.count == erased.count && canvas.sheet == nil,
                               "A finished screenshot must leave as one picture")
+        for (name, next) in [("a new screenshot", []), ("undo", Array(marks.prefix(4)))] {
+            canvas.show(Array(marks.prefix(4)))
+            canvas.show(Array(marks.prefix(4)), live: marks[4])
+            canvas.show(Array(marks.prefix(5)))
+            let painting = canvas.sheet?.painting
+            let left = canvas.show(next)
+            await painting?.value
+            try VoiceCheck.expect(painting != nil && left.sheet == nil && left.marks.contains(marks[4]) && canvas.arriving == nil
+                                  && canvas.sheet?.marks ?? [] == next,
+                                  "\(name.capitalized) while a mark's picture is painted must take the mark off and keep the late picture out")
+        }
 
         let screen = InkView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440))
         let many = sample(101)
         screen.show(Array(many.prefix(99)))
         screen.show(Array(many.prefix(100)))
-        for (name, next) in [("landing a mark", many), ("undo", Array(many.prefix(100))), ("landing again", many)] {
+        screen.show(Array(many.prefix(100)), live: many[100])
+        for (name, next) in [("landing a mark", many), ("undo", Array(many.prefix(100))), ("redo", many)] {
             let start = ContinuousClock.now
             screen.show(next)
             print(String(format: "  %@ over 100 marks at 5120 by 2880: %.2f ms", name, (ContinuousClock.now - start) / .milliseconds(1)))
@@ -373,7 +401,7 @@ enum ToolbarCheck {
         var refreshes = 0
         session.changed = { refreshes += 1 }
         let sheet = overlay.canvas.sheet
-        let pages = sheet?.redraws
+        let pages = sheet?.pages
         for tool in [InkTool.pen, .laser, .eraser] {
             session.select(tool, at: session.frame)
             overlay.canvas.start?(CGPoint(x: 20, y: 380))
@@ -388,7 +416,7 @@ enum ToolbarCheck {
             times.sort()
             print(String(format: "  %@ drag over 100 marks: p95 %.2f ms, worst %.2f ms", tool.name, times[228], times[239]))
             try VoiceCheck.expect(refreshes == 0, "A \(tool.name) drag must not refresh the toolbar, got \(refreshes)")
-            try VoiceCheck.expect(overlay.canvas.sheet === sheet && sheet?.redraws == pages, "A \(tool.name) drag must leave the finished marks' picture alone")
+            try VoiceCheck.expect(overlay.canvas.sheet === sheet && sheet?.pages == pages, "A \(tool.name) drag must leave the finished marks' picture alone")
             session.releasePointer()
         }
         app.teardown()

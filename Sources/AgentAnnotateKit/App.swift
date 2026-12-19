@@ -51,6 +51,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     lazy var shortcuts = Shortcuts(defaults: environment.defaults)
     var settings: SettingsWindow?
     var pendingCopy: Task<Void, Never>?
+    var openingCaptures: Task<Void, Never>?
     var voiceHeld = false
     var copyNotice: String?
     var pickerNotice: Notice?
@@ -73,6 +74,9 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var keepingForQuit = false
     var showViewer: (_ screenshots: [Data], _ index: Int) -> Void = { _, _ in }
     var showHistory: () -> Void = {}
+    lazy var showAlert: (NSAlert) -> Void = { [dock] alert in
+        if dock.isVisible { alert.beginSheetModal(for: dock) } else { alert.runModal() }
+    }
     lazy var history = makeHistory()
     var viewer: SessionViewer?
 
@@ -277,13 +281,15 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     func alert(_ details: String) {
         let alert = NSAlert()
         alert.messageText = details
-        if dock.isVisible { alert.beginSheetModal(for: dock) } else { alert.runModal() }
+        showAlert(alert)
     }
 
     func teardown() {
         prepare?.cancel()
         pendingCopy?.cancel()
         pendingCopy = nil
+        openingCaptures?.cancel()
+        openingCaptures = nil
         landingJob?.cancel()
         landingJob = nil
         resultTimer?.cancel()

@@ -29,7 +29,7 @@ extension AnnotateApp {
         held.handle(.pause)
         opening.microphone.releaseOpen()
         try await VoiceCheck.waitUntil("the microphone opens") { opening.microphone.opened == 1 }
-        held.showReview()
+        await held.openReview()
         try await VoiceCheck.waitUntil("review ends the take") { held.voice?.isPending == false }
         try await VoiceCheck.quiet()
         try VoiceCheck.expect(opening.script.received.isEmpty,
@@ -53,7 +53,7 @@ extension AnnotateApp {
             fast.handle(.pause)
         }
         try await VoiceCheck.waitUntil("a fresh take opens after the stale start") { racing.microphone.opened == 2 }
-        fast.showReview()
+        await fast.openReview()
         try await VoiceCheck.waitUntil("review sends the take") { !racing.script.received.isEmpty && voice.isPending == false }
         let received = racing.script.received
         try VoiceCheck.expect(received.count == 1 && Array(received[0].prefix(second.count)) == second,
@@ -77,7 +77,7 @@ extension AnnotateApp {
                               "A failed input must send the audio recorded before it failed")
         try await VoiceCheck.quiet()
         try VoiceCheck.expect(rig.microphone.attempts == 1, "A failed input must not reopen on its own")
-        app.showReview()
+        await app.openReview()
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
         try VoiceCheck.expect(review.voiceStatusText == "Voice recording failed: the scripted microphone disconnected"
                               && (try VoiceCheck.button("Retry", in: review.view)).isHidden,
@@ -96,7 +96,7 @@ extension AnnotateApp {
         let stopped = stopping.app(voice: true)
         _ = stopped.attachVoiceFixture(try stopping.session())
         try await VoiceCheck.waitUntil("the microphone opens") { stopping.microphone.isOpen }
-        stopped.showReview()
+        await stopped.openReview()
         try await VoiceCheck.waitUntil("the take settles") { stopped.voice?.isPending == false && !stopping.script.received.isEmpty }
         try VoiceCheck.expect(stopped.review?.spokenText == "Spoken notes:\nKept at stop.",
                               "A failure while stopping must keep the take, got \(stopped.review?.spokenText ?? "nil")")
@@ -145,7 +145,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the limit opens a new take") { rig.microphone.opened >= 2 }
         try VoiceCheck.expect(dock.noticeText == nil,
                               "A long take must split into upload-sized takes without a notice, got \(dock.noticeText ?? "nil")")
-        app.showReview()
+        await app.openReview()
         try await VoiceCheck.waitUntil("both takes settle") { app.voice?.isPending == false && rig.script.received.count >= 2 }
         let received = rig.script.received
         try VoiceCheck.expect(Array(received[0].prefix(first.count)) == first && Array(received[1].prefix(second.count)) == second,
@@ -221,7 +221,7 @@ extension AnnotateApp {
         let heldDock = copying.attachVoiceFixture(held)
         try await VoiceCheck.mark(held)
         try await VoiceCheck.waitUntil("the microphone opens") { waiting.microphone.isOpen }
-        copying.showReview()
+        await copying.openReview()
         try await VoiceCheck.waitUntil("the first take fails") { copying.voice?.isPending == false && copying.voice?.failure != nil }
         copying.resume()
         try await VoiceCheck.waitUntil("resuming opens a new take") { waiting.microphone.opened == 2 }
@@ -251,7 +251,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
         _ = app.key(try VoiceCheck.enter())
         try await VoiceCheck.waitUntil("the rejected take stops the finish") { app.finishFailed && app.voice?.isPending == false }
-        app.showReview()
+        await app.openReview()
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
         rig.keys.key = "sk-second-key"
         try VoiceCheck.button("Retry", in: review.view).performClick(nil)

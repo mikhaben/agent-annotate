@@ -12,7 +12,7 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 - `history` covers undo, redo and the eraser across screenshots. Undo or redo that reaches a screenshot no longer on screen first shows its marks, and the next press changes them. The eraser removes the marks a drag crosses. While it is armed and marks are on screen, a small `Clear marks on this screen` button sits above it; the notice that follows counts down five seconds, holds while the pointer is over it, and has Undo.
 - `pause` stops taking gestures, video and audio until Resume recording; the menu bar item says Paused. Opening Settings or History pauses too.
 - `cancel` closes a session with no work at once and asks `Discard …?` with Keep and Discard when it holds screenshots, video, a voice take or instructions.
-- `outcomes` covers a closed target window (pause, keep the screenshots, offer `Capture the screen` or `Finish`), an unplugged display (move to another display, pause and say so) and quitting while recording. Quit pauses, hides the overlay and asks: finish and copy, quit and keep in History with the live take's audio and the text so far, or cancel, which resumes. When a finish is declined the app stays open and says why.
+- `outcomes` covers a closed target window (pause, keep the screenshots, offer `Capture the screen` or `Finish`), an unplugged display (move to another display, pause and say so) and quitting while recording. Quit waits for a mark whose screenshot is still being taken, then pauses, hides the overlay and asks: finish and copy, quit and keep in History with the live take's audio and the text so far, or cancel, which resumes. When a finish is declined the app stays open and says why.
 
 ## How a user gets there
 
@@ -24,17 +24,18 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 
 ## Where it lives
 
-- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [captureScreen](../../Sources/AgentAnnotateKit/AppPicker.swift#L20), [lastPick](../../Sources/AgentAnnotateKit/AppPicker.swift#L111), [pickerKey](../../Sources/AgentAnnotateKit/AppPicker.swift#L186) and [start](../../Sources/AgentAnnotateKit/AppPicker.swift#L241): picker flow, the remembered target, the picker's keys and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L179) routes keys through the current [Shortcuts](shortcuts.md).
+- [AnnotateApp.openPicker](../../Sources/AgentAnnotateKit/AppPicker.swift#L17), [captureScreen](../../Sources/AgentAnnotateKit/AppPicker.swift#L20), [lastPick](../../Sources/AgentAnnotateKit/AppPicker.swift#L111), [pickerKey](../../Sources/AgentAnnotateKit/AppPicker.swift#L186) and [start](../../Sources/AgentAnnotateKit/AppPicker.swift#L241): picker flow, the remembered target, the picker's keys and the start of a session; [key](../../Sources/AgentAnnotateKit/App.swift#L183) routes keys through the current [Shortcuts](shortcuts.md).
 - [PickerDock](../../Sources/AgentAnnotateKit/Picker.swift#L50): the picker's bar.
 - [SelectionOverlay](../../Sources/AgentAnnotateKit/Selection.swift#L89), [RegionDrag](../../Sources/AgentAnnotateKit/Selection.swift#L34) and [SelectionView](../../Sources/AgentAnnotateKit/Selection.swift#L313): what is lit, the drag's geometry and the mouse events of one display.
 - [SpotlightView](../../Sources/AgentAnnotateKit/Spotlight.swift#L61) and [SpotlightPane](../../Sources/AgentAnnotateKit/Spotlight.swift#L234): the dim, hole, ring and labels of one display as Core Animation layers in its own panel.
 - [RecordingDock](../../Sources/AgentAnnotateKit/RecordingDock.swift#L122): the recording toolbar, the captures stack, the + and Voice buttons and Clear above the Eraser.
-- [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L4) and [InkView](../../Sources/AgentAnnotateKit/InkCanvas.swift#L144): the drawing surface. Finished marks are drawn once into [InkSheet](../../Sources/AgentAnnotateKit/InkCanvas.swift#L79); the stroke being drawn, marks under the eraser and a mark that fades in are their own layers.
-- [InkEffects](../../Sources/AgentAnnotateKit/InkCanvas.swift#L326) and [Motion](../../Sources/AgentAnnotateKit/Motion.swift#L5): fading marks and the screenshot flash, in a window that screenshots and video leave out, and the durations, the curve and the Reduce Motion rule every animation shares.
+- [DrawingOverlay](../../Sources/AgentAnnotateKit/Overlay.swift#L4) and [InkView](../../Sources/AgentAnnotateKit/InkCanvas.swift#L156): the drawing surface. Finished marks are one picture in [InkSheet](../../Sources/AgentAnnotateKit/InkCanvas.swift#L79); the stroke being drawn and marks under the eraser are their own layers. A mark that lands or fades in stays a layer until the picture holding it is painted off the main actor.
+- [InkEffects](../../Sources/AgentAnnotateKit/InkCanvas.swift#L360) and [Motion](../../Sources/AgentAnnotateKit/Motion.swift#L5): fading marks and the screenshot flash, in a window that screenshots and video leave out, and the durations, the curve and the Reduce Motion rule every animation shares.
 - [DimPanel](../../Sources/AgentAnnotateKit/Spotlight.swift#L265): the dim outside the target, which takes over the picker's panels when a capture starts.
 - [CaptureSession](../../Sources/AgentAnnotateKit/Session.swift#L4): gestures, the armed tool, scenes (one screenshot per scene), pause and the export order.
-- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L123), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L435) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L477): the notice above the toolbar, a closed window and a display change.
-- [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L540): quitting while recording or while History saves.
+- [SceneShots](../../Sources/AgentAnnotateKit/SceneShots.swift#L29): the PNG, the marked export image and the small toolbar image of each screenshot, made off the main actor and reused until its marks or its picture change. A mark that lands replaces the picture as a whole, so work on an older one cannot come back. [PixelBudget](../../Sources/AgentAnnotateKit/PixelBudget.swift#L4) bounds the decoded screenshots a session holds at once.
+- [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L123), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L432) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L474): the notice above the toolbar, a closed window and a display change.
+- [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L576): quitting while recording or while History saves.
 - [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L132): the on-screen window list, ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
 - [History](../../src/lib.rs#L130) in the Rust core: marks per scene with undo, redo and trail erase, reached from Swift through [Marks](../../Sources/AgentAnnotateKit/Marks.swift#L51).
 
@@ -49,6 +50,7 @@ Preconditions: `make check` builds; the fixture uses synthetic frames, never the
 - **Last gesture.** `--last-gesture` presses Return during a drag and expects both marks in the copy.
 - **Regressions.** `--review-regressions` covers Esc asking before discarding work, an earlier scene staying off the live overlay, Cancel with video and the eraser trail.
 - **Outcomes.** `--journey` covers the window closing, the display being unplugged, quit while recording, from review, with a live take and while a result lands, the pause and hidden overlay behind the quit question, Settings pausing, a rebuilt dim after a display change, Space passing clicks through, Laser only in video, the menu bar label and the microphone level.
+- **Screenshots.** `--screenshots` pushes 12 captures through a budget of 2.5 captures and requires the peak under the limit, every decoded capture released, and each image with its own pixels and marks. It also makes the first of two pictures finish last and draws, undoes and finishes before an older image is done; the result must hold the newest picture each time.
 - **Rust history.** `cargo test --locked` covers scene-preserving trail erase, rectangle hit testing and the eraser reaching both ends of a pin 100 badge.
 - **Live.** Owner only: grant Screen Recording, open the picker with its shortcut on each mode and draw with each tool. See [the testing guide](../../test/TESTING.md#owner-only-checks).
 
@@ -62,6 +64,7 @@ Automated: `make check` runs all of the above except the live step.
 - The video stream records the drawing window, so nothing half-faded may live there. Fades belong in `InkEffects`.
 - Undo can show a screenshot that has ended. It never takes new marks, because its picture is from before the visit: its marks leave as the next stroke starts.
 - A screenshot is taken after mouse-up, asynchronously. Code that acts on the session after a gesture waits through `afterCurrentGesture`, not on mouse-up.
+- A landed screenshot is kept compressed, plus one 100-pixel image for the toolbar. A capture that would pass the 256 MB decoded budget waits for an earlier one to be encoded, so its gesture stays pending a little longer.
 - Erasing the last mark of a scene removes that screenshot from the export. Undo brings it back.
 - Pin numbers count across the whole session, so pin 3 names one place even with several screenshots. Numbers of three or more digits widen the badge into a capsule.
 - Any display change pauses recording. Only a removed target display moves the session.

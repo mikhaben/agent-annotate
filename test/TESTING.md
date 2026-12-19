@@ -34,8 +34,10 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--toolbar` | The recording toolbar: new screenshots and undo across them in [Capture and marks](../docs/features/capture-and-marks.md), mark layers and drag timings, Clear and the countdowns, fades, the [viewer](../docs/features/history.md) panel, and [Voice](../docs/features/voice-notes.md) switched while recording |
 | `--journey` | Capture outcomes: paste back, clipboard failure, slow History save, quit, window closed, display unplugged, provider errors, refused key, toolbar, level meter, result focus, Settings pausing, the menu bar, review's spoken lines, and the [Video](../docs/features/video.md) timeline and soundtrack |
 | `--select` | [Capture and marks](../docs/features/capture-and-marks.md) picker: the selection overlay, its keys and bar, last used, remembered choices, permission, display changes, the global actions and the hand over to recording |
+| `--screenshots` | [Capture and marks](../docs/features/capture-and-marks.md) decoded capture budget, [Review and finish](../docs/features/review-and-copy.md) image order, late marks, a failed image, pictures that finish out of order, and Finish, Review and Quit while a picture is made |
 | `--shortcuts` | [Shortcuts](../docs/features/shortcuts.md) |
 | `--history` | [History](../docs/features/history.md): store, replace, saves off the main actor, crash recovery, saving again, save failures, unreadable sessions, retention, page, detail, viewer, Transcribe again |
+| `--frames [pen, finish, eraser, laser, voice, video or history]` | Main-thread time per event and frame, described under [Frame times](#frame-times) |
 | `--check-bundle-info <plist> <binary> <icon>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
 | `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review, and `overlay-*.png` renders of the selection overlay; run by `make fixture`, not `make check` |
@@ -47,12 +49,28 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 **Cleanup** Nothing stays running. Video checks write their clips under `build/`, and History checks remove their `build/history-fixture-*` folders; `build/` is disposable.
 **Evidence standards** Drive the real app objects (`AnnotateApp`, docks, `CaptureSession`, `VoiceRecorder`) through their actions and key handler, then read the result back from the pasteboard, files or the take. Replace only the system boundaries listed under Fixture.
 
+### Frame times
+
+`./build/AgentAnnotateFixture --frames` drives the real overlay, dock, History and viewer with 120 mouse events a second and prints the main-thread time of each event together with the layout, drawing and Core Animation commit it causes. One group runs alone when named, such as `--frames pen`. Windows are never ordered in: `CATransaction.flush()` still draws their layers at the scale of the display their frame is on, so nothing appears. A display scale that no connected display has is skipped and named.
+
+- It fails over a limit: 10 MB held per screenshot, 100 ms of main-thread work for Finish or opening the viewer with 30 screenshots, 200 ms for opening review on them, 500 ms for opening 100 sessions, 60 views drawn per scroll step, 10 per viewer step, and any view drawn when History is focused with nothing changed. Time limits count processor time, so a busy machine does not trip them. Drawing with a tool has no limit.
+- `make check` runs the `finish` and `history` groups.
+- `longest work between` is the longest stretch the main thread worked between two events, such as a screenshot landing.
+- `views drawn` counts `draw(_:)` calls of Annotate's views per event, and `overlay redrawn` the share of the drawing overlay they covered.
+- It counts this process only. Work that layers hand to WindowServer needs a live run.
+- The shipped app is a release build. Build the release fixture apart from the debug one, then run it alone on a quiet machine:
+
+```sh
+heavy -- swift build -c release --scratch-path .build/frames --product AgentAnnotateFixture -Xswiftc -enable-testing
+heavy -- .build/frames/release/AgentAnnotateFixture --frames
+```
+
 ## Decisions and learned rules
 
 - Fixtures never open an audio device, touch the Keychain, make a network request, register a global hot key, write the general pasteboard, capture the screen, request a permission or launch the app bundle. The seams are `AnnotateApp.init(pasteboard:presentDock:environment:)` and `AppEnvironment`, which carries the key store, key verification, the text transport, voice services, defaults, window presentation, the window list, a target's frame, permission probes and requests, the Space key state, URL opening, the paste target and paste back, the quit question, the session archive, `reveal` for Show in Finder and the hot key registrar.
 - `make check` never signs. Only `make` and `make bundle` sign: with the first Apple Development identity in the keychain, or ad hoc when there is none.
 - Proving a new check fails happens in a `git archive` export under `/tmp` with a sibling `Viky` symlink, never by editing tracked files in a shared checkout.
-- A modal `NSAlert` cannot be injected and hangs a fixture, so outcomes report through dock notices. Errors still shown by `alert` (a screenshot that fails to render, a failed start) have no fixture coverage.
+- A modal `NSAlert` hangs a fixture, so outcomes report through dock notices. Replace `AnnotateApp.showAlert` before driving an error that `alert` shows. A failed start has no fixture coverage.
 
 ## Not covered
 

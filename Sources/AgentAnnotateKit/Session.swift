@@ -7,19 +7,13 @@ final class CaptureSession {
     private struct Gesture {
         let tool: InkTool
         var points: [CGPoint]
-        let shot: Task<CapturedFrame, any Error>?
+        let shot: Task<LandedShot, any Error>?
     }
 
     private enum Pointer {
         case idle
         case drawing(Gesture)
-        case saving(Gesture, task: Task<Void, Never>, shot: Task<CapturedFrame, any Error>)
-    }
-
-    private struct Scene {
-        let size: CGSize
-        let png: Data
-        let target: CaptureTarget
+        case saving(Gesture, task: Task<Void, Never>, shot: Task<LandedShot, any Error>)
     }
 
     struct RemovedCapture {
@@ -47,8 +41,7 @@ final class CaptureSession {
 
     private var pointer = Pointer.idle
     private var gestureCompletion: ((Bool) -> Void)?
-    private var scenes: [UInt64: Scene] = [:]
-    private var decoded: [UInt64: CGImage] = [:]
+    let shots = SceneShots()
     private var nextScene: UInt64 = 1
     private var displayedScene: UInt64?
     private var openScene: UInt64?
@@ -63,6 +56,7 @@ final class CaptureSession {
         self.frame = frame
         self.startedAt = startedAt
         self.capture = capture
+        shots.thumbnailDrawn = { [weak self] in self?.changed?() }
     }
 
     var capturesPointer: Bool { phase == .recording && tool != nil && !borrowing }
@@ -180,13 +174,13 @@ final class CaptureSession {
         guard capturesPointer, case .idle = pointer, let tool,
               CGRect(origin: .zero, size: frame.size).contains(point)
         else { return }
-        var shot: Task<CapturedFrame, any Error>?
+        var shot: Task<LandedShot, any Error>?
         if tool.leavesMark {
             displayedScene = openScene
             let expected = frame
             shot = Task {
                 try Task.checkCancellation()
-                return try await capture(expected)
+                return try await LandedShot.prepare(capture(expected), budget: shots.budget)
             }
         }
         pointer = .drawing(Gesture(tool: tool, points: [point], shot: shot))
@@ -222,9 +216,9 @@ final class CaptureSession {
                 let task = Task { [weak self] in
                     var committed = false
                     do {
-                        let frame = try await shot.value
+                        let landed = try await shot.value
                         try Task.checkCancellation()
-                        committed = try self?.save(frame, gesture: gesture) == true
+                        committed = try self?.save(landed, gesture: gesture) == true
                     } catch is CancellationError {
                     } catch {
                         guard !Task.isCancelled else { return }
@@ -319,8 +313,7 @@ final class CaptureSession {
     }
 
     private func isRevealable(_ scene: UInt64) -> Bool {
-        guard let shot = scenes[scene] else { return false }
-        return shot.size == frame.size && shot.target == target
+        shots.holds(scene, size: frame.size, on: target)
     }
 
     func clearScreen() -> Int {
@@ -335,23 +328,12 @@ final class CaptureSession {
     }
 
     func recentThumbnails(_ count: Int, height: CGFloat) -> [NSImage] {
-        let active = marks.active
-        return marks.orderedScenes.suffix(count).reversed().compactMap { sceneID in
-            guard let scene = scenes[sceneID], scene.size.height > 0 else { return nil }
-            if decoded[sceneID] == nil { decoded[sceneID] = try? InkDrawing.image(scene.png) }
-            guard let source = decoded[sceneID] else { return nil }
-            let size = NSSize(width: (height * scene.size.width / scene.size.height).rounded(), height: height)
-            let scale = size.height / scene.size.height
-            let sceneMarks = active.filter { $0.scene == sceneID }
-            return NSImage(size: size, flipped: false) { rect in
-                guard let context = NSGraphicsContext.current?.cgContext else { return false }
-                context.interpolationQuality = .medium
-                context.draw(source, in: rect)
-                context.scaleBy(x: scale, y: scale)
-                InkDrawing.draw(sceneMarks, in: context, weight: max(0.5, 1 / scale / 4))
-                return true
-            }
-        }
+        sceneMarks.suffix(count).reversed().compactMap { shots.thumbnail($0.scene, $0.marks, height: height) }
+    }
+
+    private var sceneMarks: [(scene: UInt64, marks: [InkMark])] {
+        let marked = Dictionary(grouping: marks.active, by: \.scene)
+        return marks.orderedScenes.map { ($0, marked[$0] ?? []) }
     }
 
     func togglePause(keepsScreenshot: Bool = false) {
@@ -377,15 +359,17 @@ final class CaptureSession {
         releasePointer()
     }
 
-    func markedExport() throws -> CaptureExport {
-        let active = marks.active
-        let images = try marks.orderedScenes.map { sceneID in
-            guard let scene = scenes[sceneID] else { throw CaptureIssue.noImage }
-            let image = try InkDrawing.composite(InkDrawing.image(scene.png), size: scene.size,
-                                                 marks: active.filter { $0.scene == sceneID })
-            return try InkDrawing.png(image)
+    var exportIsReady: Bool { sceneMarks.allSatisfy { shots.ready($0.scene, $0.marks) } }
+
+    func prepareExport() async throws {
+        while !exportIsReady {
+            for job in sceneMarks.map({ shots.compose($0.scene, $0.marks) }) { _ = try await job.value }
+            try Task.checkCancellation()
         }
-        return CaptureExport(text: copiedText, images: images)
+    }
+
+    func markedExport() throws -> CaptureExport {
+        CaptureExport(text: copiedText, images: try sceneMarks.map { try shots.composeNow($0.scene, $0.marks) })
     }
 
     func captureClean(at bounds: CGRect) {
@@ -398,8 +382,9 @@ final class CaptureSession {
                 try Task.checkCancellation()
                 let result = try await self.capture(bounds)
                 try Task.checkCancellation()
-                let image = try InkDrawing.composite(result.image, size: result.frame.size, marks: [])
-                self.reviewImages = [try InkDrawing.png(image)]
+                let png = try await SceneShots.compose(result.image, size: result.frame.size)
+                try Task.checkCancellation()
+                self.reviewImages = [png]
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
@@ -441,8 +426,7 @@ final class CaptureSession {
     func discard() {
         phase = .closed
         abandonReview()
-        scenes.removeAll()
-        decoded.removeAll()
+        shots.removeAll()
         closeScene()
         shotTimes.removeAll()
         text = ""
@@ -458,16 +442,15 @@ final class CaptureSession {
         takingCleanShot = false
     }
 
-    private func save(_ result: CapturedFrame, gesture: Gesture) throws -> Bool {
-        guard phase == .recording, frame == result.frame else { throw CaptureIssue.targetMoved }
-        let png = try InkDrawing.png(result.image)
+    private func save(_ landed: LandedShot, gesture: Gesture) throws -> Bool {
+        guard phase == .recording, frame == landed.frame.frame else { throw CaptureIssue.targetMoved }
         let scene = openScene ?? nextScene
         guard marks.add(scene: scene, tool: gesture.tool, points: gesture.points) else { return false }
-        let fresh = scenes[scene] == nil
+        let fresh = !shots.holds(scene)
         nextScene = max(nextScene, scene + 1)
-        scenes[scene] = Scene(size: result.frame.size, png: png, target: target)
-        decoded[scene] = result.image
-        if shotTimes[scene] == nil { shotTimes[scene] = result.captured }
+        if fresh, let left = sceneMarks.dropLast().last { _ = shots.compose(left.scene, left.marks) }
+        shots.land(landed, as: scene, on: target)
+        if shotTimes[scene] == nil { shotTimes[scene] = landed.frame.captured }
         displayedScene = scene
         openScene = scene
         message = nil
@@ -476,8 +459,5 @@ final class CaptureSession {
         return true
     }
 
-    private func pruneScenes() {
-        scenes = scenes.filter { marks.retains($0.key) }
-        decoded = decoded.filter { scenes[$0.key] != nil }
-    }
+    private func pruneScenes() { shots.keep(marks.retains) }
 }

@@ -286,6 +286,8 @@ extension AnnotateApp {
         let session = try rig.session()
         try await VoiceCheck.mark(session)
         try await VoiceCheck.mark(session)
+        _ = session.recentThumbnails(2, height: 25)
+        try await VoiceCheck.waitUntil("the captures stack is drawn") { !session.shots.isDrawing }
         let action = { (title: String, style: NoticeAction.Style) in NoticeAction(title: title, style: style) {} }
         let states: [(String, Bool, DockState)] = [
             ("recording", false, DockState(voiceAvailable: true, voice: true, level: 0.08)),
@@ -341,6 +343,7 @@ extension AnnotateApp {
         let review = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
         review.setVoice(notes: "Spoken notes:\nFix the header.\n[2] And the footer.", transcribing: false, failure: nil,
                         retry: false)
+        try await VoiceCheck.waitUntil("the review pictures load") { !review.isLoading }
         try place(review.view, in: frame, to: directory + "/dock-review.png")
         review.askDiscard("Discard 2 screenshots?") {}
         try place(review.view, in: frame, to: directory + "/dock-review-discard.png")

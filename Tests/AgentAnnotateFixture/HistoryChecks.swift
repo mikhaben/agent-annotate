@@ -131,9 +131,10 @@ extension AnnotateApp {
         try await checkRetention()
         try await checkTranscribeAgain()
         try await checkHistoryPage()
+        try await checkHistoryList()
         try await checkSessionDetail()
         try await checkViewer()
-        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, detail, viewer and Transcribe again checks passed")
+        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, long list, detail, viewer and Transcribe again checks passed")
     }
 
     private static func checkManifestParsing() throws {
