@@ -32,6 +32,7 @@ let package = Package(
                 .product(name: "VikyEngineCore", package: "viky-engine"),
                 .product(name: "VikyEngineAppleAudio", package: "viky-engine"),
                 .product(name: "VikyEngineAppleCloudSTT", package: "viky-engine"),
+                .product(name: "VikyEngineAppleSupport", package: "viky-engine"),
                 .product(name: "VikyRustCore", package: "VikyRust"),
                 .product(name: "VikyRustRecognition", package: "VikyRust"),
             ],

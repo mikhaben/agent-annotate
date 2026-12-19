@@ -59,18 +59,19 @@ extension SpokenNotes {
     static func removing(shot removed: Int, from notes: String, leaving shots: Int) -> String {
         let lines = SpokenLine.parse(notes)
         guard !lines.isEmpty else { return notes }
-        guard shots > 1 else { return ([heading] + [lines.map(\.text).joined(separator: " ")]).joined(separator: "\n") }
-        var result: [(shot: Int?, text: String, moved: Bool)] = []
+        guard shots > 1 else { return wrap([lines.map(\.text).joined(separator: " ")]) }
+        var result: [(line: SpokenLine, moved: Bool)] = []
         for line in lines {
             let moved = line.shot == removed
-            let shot = line.shot.flatMap { $0 < removed ? $0 : $0 > 0 ? $0 - 1 : nil }
-            if let last = result.last, last.shot == shot, last.moved || moved || shot != nil {
-                result[result.count - 1] = (shot, last.text + " " + line.text, last.moved || moved)
+            let shot = line.shot.map { $0 < removed ? $0 : max(0, $0 - 1) }
+            if let last = result.last, last.line.shot == shot, last.moved || moved || shot != nil {
+                result[result.count - 1].line.text += " " + line.text
+                result[result.count - 1].moved = last.moved || moved
             } else {
-                result.append((shot, line.text, moved))
+                result.append((SpokenLine(shot: shot, text: line.text), moved))
             }
         }
-        return ([heading] + result.map { line in line.shot.map { "[\($0 + 1)] \(line.text)" } ?? line.text }).joined(separator: "\n")
+        return wrap(result.map(\.line.written))
     }
 }
 

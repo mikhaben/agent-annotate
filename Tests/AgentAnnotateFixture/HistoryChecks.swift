@@ -78,7 +78,7 @@ enum HistoryCheck {
 
     static func voiced(started: Date, target: String = "Today") throws -> FinishedSession {
         try session(started: started, target: target, voice: [take(seconds: 4, transcript: "old words here", screenshot: 0, first: second / 2)],
-                    instructions: "Fix both in the Today view.", notes: "Spoken notes:\n[1] old words\n[2] here",
+                    instructions: "Fix both in the Today view.", notes: VoiceCheck.notes("[1] old words\n[2] here"),
                     notesShots: [NotesShot(captured: second, kept: true), NotesShot(captured: 3 * second, kept: true)])
     }
 
@@ -141,16 +141,16 @@ extension AnnotateApp {
     }
 
     private static func checkManifestParsing() throws {
-        let lines = SpokenLine.subtitles("Spoken notes:\nLead in\n[1] first shot\n[2] second\n[1] back again", shots: 2)
+        let lines = SpokenLine.subtitles(VoiceCheck.notes("Lead in\n[1] first shot\n[2] second\n[1] back again"), shots: 2)
         try HistoryCheck.expect(lines == ["Lead in first shot back again", "second"],
                                 "Subtitles must tie each [n] line to screenshot n and the lead-in to the first screenshot: \(lines)")
-        let unplaced = SpokenLine.subtitles("Spoken notes:\nThe whole take\nand a second one", shots: 3)
+        let unplaced = SpokenLine.subtitles(VoiceCheck.notes("The whole take\nand a second one"), shots: 3)
         try HistoryCheck.expect(unplaced == [String](repeating: "The whole take\nand a second one", count: 3),
                                 "Words without a screenshot label must show whole on every screenshot: \(unplaced)")
-        let mixed = SpokenLine.subtitles("Spoken notes:\n[1] first shot\nSomewhere", shots: 2)
+        let mixed = SpokenLine.subtitles(VoiceCheck.notes("[1] first shot\nSomewhere"), shots: 2)
         try HistoryCheck.expect(mixed.last == "[1] first shot\nSomewhere",
                                 "A screenshot without words of its own must show the whole transcript while some words are unplaced: \(mixed)")
-        try HistoryCheck.expect(SpokenLine.subtitles("Spoken notes:\n[1] only", shots: 2) == ["only", ""],
+        try HistoryCheck.expect(SpokenLine.subtitles(VoiceCheck.notes("[1] only"), shots: 2) == ["only", ""],
                                 "When every word is placed, a screenshot without words must stay empty")
         try HistoryCheck.expect(SessionManifest.clock(72.9) == "1:12", "Durations must read m:ss")
         var manifest = SessionManifest(startedAt: .now, finishedAt: .now, target: "T", copiedText: "", instructions: "Hi",
@@ -525,7 +525,7 @@ extension AnnotateApp {
     private static func checkTranscribeAgain() async throws {
         let root = try HistoryCheck.root()
         defer { try? FileManager.default.removeItem(at: root) }
-        let rig = try VoiceRig(replies: [.words([WordTiming(word: "first", start: 0.8, end: 1), WordTiming(word: "look", start: 1.1, end: 1.3),
+        let rig = try VoiceRig(replies: [.words([WordTiming(word: "first", start: 0.8, end: 1), WordTiming(word: "look.", start: 1.1, end: 1.3),
                                                  WordTiming(word: "second", start: 2.6, end: 2.9)])])
         defer { rig.finish() }
         let app = HistoryCheck.app(rig, root: root)
@@ -548,14 +548,14 @@ extension AnnotateApp {
         try await HistoryCheck.waitIdle(keeper)
         try HistoryCheck.expect(rig.usedKeys.last == "sk-rotated-at-request", "The key must be read when Transcribe again starts")
         guard let after = keeper.store.session(session.id)?.manifest else { throw VoiceFailure(message: "Session vanished") }
-        try HistoryCheck.expect(after.spokenNotes == "Spoken notes:\n[1] first look\n[2] second",
+        try HistoryCheck.expect(after.spokenNotes == VoiceCheck.notes("[1] first look.\n[2] second"),
                                 "New words must be placed under the screenshots they were said over: \(after.spokenNotes)")
-        try HistoryCheck.expect(after.copiedText == "Fix both in the Today view.\n\nSpoken notes:\n[1] first look\n[2] second",
+        try HistoryCheck.expect(after.copiedText == "Fix both in the Today view.\n\n" + VoiceCheck.notes("[1] first look.\n[2] second"),
                                 "Copy must use the new transcript")
-        try HistoryCheck.expect(after.voice.first?.transcript == "first look second", "The take transcript must be replaced")
+        try HistoryCheck.expect(after.voice.first?.transcript == "first look. second", "The take transcript must be replaced")
         try HistoryCheck.expect(app.settings?.toast.visibleText == "Transcript replaced" && app.settings?.toast.actionTitle == "Undo",
                                 "Replacing must offer Undo")
-        try HistoryCheck.expect(SettingsCheck.shows("first look", in: view), "The detail must show the new words")
+        try HistoryCheck.expect(SettingsCheck.shows("first look.", in: view), "The detail must show the new words")
         app.settings?.toast.runUndo()
         try await VoiceCheck.waitUntil("Undo is written") { keeper.store.session(session.id)?.manifest?.spokenNotes != after.spokenNotes }
         try HistoryCheck.expect(keeper.store.session(session.id)?.manifest == before, "Undo must restore the old transcript exactly")

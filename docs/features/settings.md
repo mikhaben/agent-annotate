@@ -25,7 +25,7 @@
 - [Accent](../../Sources/AgentAnnotateKit/Accent.swift#L3) and [AccentPicker](../../Sources/AgentAnnotateKit/Accent.swift#L87): the accent colors, the theme colors made from them, the remembered choice and the swatches.
 - [Provider](../../Sources/AgentAnnotateKit/Providers.swift#L14): the provider list, key accounts, masking, voice and text models, transcriber routes and verification.
 - [ProviderKeys](../../Sources/AgentAnnotateKit/ProviderKeys.swift#L4) and [ProvidersPage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L155): key states, verification, refusals, Remove, and the Providers section.
-- [KeychainKeyStore](../../Sources/AgentAnnotateKit/Providers.swift#L164): the Keychain storage behind the `KeyStore` seam.
+- [KeychainKeyStore](../../Sources/AgentAnnotateKit/Providers.swift#L163): the Keychain storage behind the `KeyStore` seam.
 
 ## How to prove it
 

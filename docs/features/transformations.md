@@ -6,7 +6,7 @@ A user keeps an ordered list of instructions, such as "Fix grammar" or "Translat
 
 - `list` adds, edits, reorders and deletes instructions in `Settings → Transformations`. A deleted row comes back with Undo. The list is one encoded value in user defaults under `transformations`.
 - `dialog` edits one instruction in a large text area with a model dropdown grouped by text providers with saved keys. Save needs a non-blank instruction.
-- `run` sends each spoken line through every step as one chat-completions request, with the key read at that moment. The `[n] ` prefix is kept and the reply is collapsed to one line. An empty reply keeps the input. Results are cached while the notes and the list are unchanged.
+- `run` sends each spoken line through every step as one chat-completions request, with the key read at that moment. The `<screenshot>` tag is never sent and is put back around the reply, which is collapsed to one line. An empty reply keeps the input. Results are cached while the notes and the list are unchanged.
 - `failures` covers a provider error, a refusal, a cutoff at the output limit, an unreachable provider, a row whose provider lost its key, and a row whose provider or model this version does not know. Each opens review with the reason and `Retry`; the run never skips a step.
 - `unreadable` covers a stored list that cannot be decoded at all. The section shows one row, "The saved transformations could not be read.", with `Delete all`, every run fails with that reason, and nothing overwrites the stored value until the user deletes it.
 
@@ -28,7 +28,7 @@ A user keeps an ordered list of instructions, such as "Fix grammar" or "Translat
 
 Preconditions: `make check` builds; text requests go to a scripted transport in [VoiceRig](../../Tests/AgentAnnotateFixture/VoiceRig.swift), never the network.
 
-- **Requests and chain.** `--transformations` checks each provider's request body, then runs a two-step chain on two providers with per-row keys and checks the order, the kept `[n] ` prefixes and that typed text is never sent.
+- **Requests and chain.** `--transformations` checks each provider's request body, then runs a two-step chain on two providers with per-row keys and checks the order, the kept `<screenshot>` tags and that typed text is never sent.
 - **Failures.** The same mode covers HTTP errors with the key scrubbed, refusals, cutoffs, an empty reply, a missing key, review with Retry, and Copy in review.
 - **Unknown and unreadable.** It stores rows with an unknown provider and an unknown model and expects both marked, the run to fail and the stored value untouched, then stores an undecodable list and expects the one-row state, failing runs and `Delete all`.
 - **Cache, cancel, nothing sent.** It checks that an unchanged list sends nothing twice, that a key change cancels and resends, and that an empty list sends nothing. It prints `Transformation requests, order, per-row keys, empty replies, failures, cache, key changes and the Settings list passed`.

@@ -14,7 +14,7 @@ extension AnnotateApp {
             ("cancel with failure", checkCancelWithFailure), ("key changes", checkKeyChanges),
             ("key removal", checkRemoveWins), ("upload encoding", checkUploadEncoding),
             ("line breaks", checkLineBreaks), ("review height", checkReviewHeight),
-            ("action cutoff", checkActionCutoff), ("ended before click", checkEndedBeforeClick),
+            ("word times", WordTimeCheck.run), ("action cutoff", checkActionCutoff), ("ended before click", checkEndedBeforeClick),
             ("key change stops sends", checkKeyChangeStopsSends), ("short and quiet takes", checkShortAndQuietTakes),
         ]
         for (name, check) in checks {
@@ -54,7 +54,7 @@ extension AnnotateApp {
         let items = rig.pasteboard.pasteboardItems ?? []
         try VoiceCheck.expect(items.map(\.types) == [[VoiceCheck.textType], [.png], [.png]],
                               "Spoken notes must keep one text item followed by the PNG items")
-        let expected = "Fix the header.\n\nSpoken notes:\nFirst note.\nSecond note."
+        let expected = "Fix the header.\n\n" + VoiceCheck.notes("First note.\nSecond note.")
         try VoiceCheck.expect(VoiceCheck.copiedText(rig) == expected, "Copied text was \(VoiceCheck.copiedText(rig) ?? "nil")")
         let received = rig.script.received
         try VoiceCheck.expect(received.joined().allSatisfy { abs($0) < 0.6 }, "Audio spoken after Pause reached a take")
@@ -74,7 +74,7 @@ extension AnnotateApp {
                               && saved.voiceProvider == "openai" && saved.voiceModel == app.voiceChoice.model,
                               "History must receive each take's audio, transcript, timing and provider")
         try VoiceCheck.expect(saved.notesShots.count == 2 && saved.notesShots.map(\.captured) == session.notesShots.map(\.captured)
-                              && saved.voice.map(\.screenshot) == [nil, 1] && saved.spokenNotes == "Spoken notes:\nFirst note.\nSecond note.",
+                              && saved.voice.map(\.screenshot) == [nil, 1] && saved.spokenNotes == VoiceCheck.notes("First note.\nSecond note."),
                               "History must receive the screenshot timing that places the words, got \(saved.voice.map(\.screenshot))")
         app.dismissLanding()
         await voice?.closing?.value
@@ -83,7 +83,7 @@ extension AnnotateApp {
 
     private static func checkTimedNotes() async throws {
         let rig = try VoiceRig(takes: [(speech(0.8, frequency: 0.1), 1_000_000_000), (speech(0.5, frequency: 0.2), 5_000_000_000)],
-                               replies: [.words([WordTiming(word: "Hello", start: 0.1, end: 0.3),
+                               replies: [.words([WordTiming(word: "Hello.", start: 0.1, end: 0.3),
                                                  WordTiming(word: "header", start: 0.6, end: 0.75)]),
                                          .words([WordTiming(word: "footer", start: 0.2, end: 0.4)])])
         defer { rig.finish() }
@@ -91,11 +91,14 @@ extension AnnotateApp {
         let session = try rig.session()
         _ = app.attachVoiceFixture(session)
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        rig.clock = 1_050_000_000
+        try await VoiceCheck.mark(session)
         rig.holdingShots = true
         rig.clock = 1_400_000_000
-        session.select(.pen, at: session.frame)
+        session.newScreenshot()
         session.begin(at: CGPoint(x: 10, y: 10))
         session.end(at: CGPoint(x: 15, y: 15))
+        try await VoiceCheck.waitUntil("the image is requested") { rig.isHoldingShot }
         rig.clock = 1_700_000_000
         rig.releaseShots()
         await session.pendingMark?.value
@@ -103,15 +106,13 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("review sends the first take") { rig.script.received.count == 1 }
         app.resume()
         try await VoiceCheck.waitUntil("resuming opens a second take") { rig.microphone.opened == 2 }
-        rig.clock = 4_000_000_000
-        try await VoiceCheck.mark(session)
         await app.openReview()
         try await VoiceCheck.waitUntil("both takes are transcribed") { app.voice?.isPending == false && app.voice?.spoken.count == 2 }
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
-        try VoiceCheck.expect(review.spokenText == "Spoken notes:\nHello header\n[2] footer",
+        try VoiceCheck.expect(review.spokenText == VoiceCheck.notes("[1] Hello.\n[2] header footer"),
                               "A screenshot must take the time its image was requested, got \(review.spokenText ?? "nil")")
         try VoiceCheck.button("Remove screenshot", in: review.view).performClick(nil)
-        try VoiceCheck.expect(review.spokenText == "Spoken notes:\nHello header footer",
+        try VoiceCheck.expect(review.spokenText == VoiceCheck.notes("Hello. header footer"),
                               "With one image left the words must share one line, got \(review.spokenText ?? "nil")")
         app.teardown()
     }
@@ -136,7 +137,7 @@ extension AnnotateApp {
                               "Escape or the captures stack must not cancel a waiting finish")
         rig.script.release()
         try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.landing != nil && app.landingJob == nil }
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nHeld note.",
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Held note."),
                               "Copy after waiting must include the take, got \(VoiceCheck.copiedText(rig) ?? "nil")")
         try VoiceCheck.expect(app.resultNotice?.text == "Copied 1 screenshot and notes",
                               "Finishing after waiting must show the result, got \(app.resultNotice?.text ?? "nil")")
@@ -158,7 +159,7 @@ extension AnnotateApp {
                               "Escape must not cancel a waiting review copy")
         held.script.release()
         try await VoiceCheck.waitUntil("the review copy finishes") { reviewing.pendingCopy == nil && reviewing.landing != nil && reviewing.landingJob == nil }
-        try VoiceCheck.expect(VoiceCheck.copiedText(held) == "Spoken notes:\nHeld in review.",
+        try VoiceCheck.expect(VoiceCheck.copiedText(held) == VoiceCheck.notes("Held in review."),
                               "Review copy after waiting produced \(VoiceCheck.copiedText(held) ?? "nil")")
         reviewing.teardown()
     }
@@ -194,7 +195,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("Transcribe again lands the result") { app.landing != nil && app.landingJob == nil }
         try VoiceCheck.expect(rig.script.received.count == 2 && rig.script.received[0] == rig.script.received[1],
                               "Transcribe again must resend the kept audio")
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Check this.\n\nSpoken notes:\nRetried note."
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Check this.\n\n" + VoiceCheck.notes("Retried note.")
                               && rig.pasteboard.pasteboardItems?.count == 2,
                               "The retried finish produced \(VoiceCheck.copiedText(rig) ?? "nil")")
         app.teardown()

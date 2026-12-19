@@ -339,7 +339,7 @@ extension HistoryKeeper {
             try Task.checkCancellation()
             let text = final?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             next.voice[index].transcript = text
-            if let result = SpokenTake(text: text, words: final?.words?.map { ($0.word, $0.start) }, timing: take.timing) {
+            if let result = SpokenTake(text: text, words: final?.words, timing: take.timing) {
                 spoken.append(result)
                 heard = true
             }

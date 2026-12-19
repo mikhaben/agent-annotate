@@ -112,20 +112,27 @@ struct StoredSession: Equatable {
 
 struct SpokenLine: Equatable {
     let shot: Int?
-    let text: String
+    var text: String
+
+    var written: String { shot.map { "<screenshot index=\"\($0 + 1)\">\(text)</screenshot>" } ?? text }
+
+    init(shot: Int?, text: String) {
+        self.shot = shot
+        self.text = text
+    }
+
+    init(_ line: String) {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        guard let parts = line.wholeMatch(of: /<screenshot index="(\d+)">(.*)<\/screenshot>/), let label = Int(parts.1), label > 0 else {
+            self.init(shot: nil, text: line)
+            return
+        }
+        self.init(shot: label - 1, text: String(parts.2))
+    }
 
     static func parse(_ notes: String) -> [SpokenLine] {
-        notes.split(whereSeparator: \.isNewline).map(String.init).filter { $0 != SpokenNotes.heading }
-            .compactMap { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.isEmpty else { return nil }
-                if trimmed.hasPrefix("["), let close = trimmed.firstIndex(of: "]"),
-                   let label = Int(trimmed[trimmed.index(after: trimmed.startIndex)..<close]), label > 0 {
-                    let rest = trimmed[trimmed.index(after: close)...].trimmingCharacters(in: .whitespaces)
-                    return SpokenLine(shot: label - 1, text: rest)
-                }
-                return SpokenLine(shot: nil, text: trimmed)
-            }
+        notes.split(whereSeparator: \.isNewline).dropFirst().map(String.init).filter { $0 != SpokenNotes.closing }
+            .map(SpokenLine.init).filter { $0.shot != nil || !$0.text.isEmpty }
     }
 
     static func subtitles(_ notes: String, shots: Int) -> [String] {

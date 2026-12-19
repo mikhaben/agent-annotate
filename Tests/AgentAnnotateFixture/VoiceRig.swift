@@ -398,6 +398,8 @@ final class VoiceRig {
         request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "")
     }
 
+    var isHoldingShot: Bool { !shotWaiters.isEmpty }
+
     func releaseShots() {
         holdingShots = false
         resume(&shotWaiters)
@@ -476,12 +478,13 @@ final class VoiceRig {
         else { throw VoiceFailure(message: "Could not allocate generated pixels") }
         var shade: CGFloat = 0.1
         return CaptureSession(target: .display(1, region: bounds), frame: bounds) { [unowned self] expected in
+            let captured = clock
             if holdingShots { await withCheckedContinuation { shotWaiters.append($0) } }
             shade += 0.3
             context.setFillColor(CGColor(gray: shade, alpha: 1))
             context.fill(CGRect(origin: .zero, size: bounds.size))
             guard let image = context.makeImage() else { throw CaptureIssue.noImage }
-            return CapturedFrame(image: image, frame: expected, captured: clock)
+            return CapturedFrame(image: image, frame: expected, captured: captured)
         }
     }
 }
@@ -489,6 +492,11 @@ final class VoiceRig {
 @MainActor
 enum VoiceCheck {
     static let textType = NSPasteboard.PasteboardType("public.utf8-plain-text")
+
+    static func notes(_ lines: String) -> String {
+        let tagged = lines.replacing(/\[(\d+)\] ([^\n]*)/) { "<screenshot index=\"\($0.1)\">\($0.2)</screenshot>" }
+        return "<spoken_notes>\n\(tagged)\n</spoken_notes>"
+    }
 
     static func expect(_ condition: Bool, _ message: String) throws {
         guard condition else { throw VoiceFailure(message: message) }

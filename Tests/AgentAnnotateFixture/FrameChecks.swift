@@ -231,7 +231,7 @@ extension AnnotateApp {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let count = index == 0 ? 10 : 2
             for shot in 0..<count { try shots[(index + shot) % shots.count].write(to: folder.appendingPathComponent("\(shot + 1).png")) }
-            let notes = "Spoken notes:\n" + (1...count).map { "[\($0)] The row jumps when I tick it, so keep its height fixed." }.joined(separator: "\n")
+            let notes = VoiceCheck.notes((1...count).map { "[\($0)] The row jumps when I tick it, so keep its height fixed." }.joined(separator: "\n"))
             try SessionStore.write(SessionManifest(
                 startedAt: finished.addingTimeInterval(-60), finishedAt: finished, target: "Window \(index)", copiedText: notes,
                 instructions: "Fix both rows.", spokenNotes: notes, screenshots: (1...count).map { "\($0).png" }, video: nil,

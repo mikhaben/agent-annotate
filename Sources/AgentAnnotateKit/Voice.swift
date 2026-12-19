@@ -468,7 +468,7 @@ final class VoiceRecorder {
             } else {
                 take.transcript = final?.text ?? ""
                 take.result = final.flatMap {
-                    SpokenTake(text: $0.text, words: $0.words?.map { ($0.word, $0.start) }, timing: timing)
+                    SpokenTake(text: $0.text, words: $0.words, timing: timing)
                 }
                 take.state = .done
             }

@@ -99,7 +99,7 @@ enum Provider: String, CaseIterable, Codable {
 
     var endpoint: URL? { descriptor?.baseURL }
 
-    func transcriber(model: String, apiKey: String, send: RustCloudSTTEngine.Send? = nil) -> RustCloudSTTEngine {
+    func transcriber(model: String, apiKey: String, send: RustCloudSTTEngine.Send? = nil) -> TimedTranscriber {
         let route: RustCloudSTTEngine.Route = switch self {
         case .elevenlabs: .elevenLabs(model: model)
         case .xai: .xai
@@ -107,8 +107,7 @@ enum Provider: String, CaseIterable, Codable {
             if let descriptor, let endpoint { .openAICompatible(descriptor, baseURL: endpoint, model: model) }
             else { preconditionFailure("OpenAI-compatible providers carry a wire descriptor") }
         }
-        guard let send else { return RustCloudSTTEngine(route: route, apiKey: apiKey, compress: false) }
-        return RustCloudSTTEngine(route: route, apiKey: apiKey, compress: false, send: send)
+        return TimedTranscriber(route: route, apiKey: apiKey, asksForWords: self == .groq, send: send)
     }
 
     func verify(_ key: String) async -> KeyCheck {

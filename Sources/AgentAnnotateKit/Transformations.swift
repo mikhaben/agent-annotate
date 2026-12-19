@@ -337,10 +337,11 @@ final class NoteTransformer {
 
     private func transform(_ notes: String, steps: [Transformation]) async throws -> String {
         var lines = notes.components(separatedBy: "\n")
-        for index in lines.indices where index > 0 || lines[index] != SpokenNotes.heading {
-            let (label, body) = Self.split(lines[index])
-            guard !body.isEmpty else { continue }
-            lines[index] = label + (try await transform(line: body, steps: steps))
+        for index in lines.indices where ![SpokenNotes.opening, SpokenNotes.closing].contains(lines[index]) {
+            var line = SpokenLine(lines[index])
+            guard !line.text.isEmpty else { continue }
+            line.text = try await transform(line: line.text, steps: steps)
+            lines[index] = line.written
         }
         return lines.joined(separator: "\n")
     }
@@ -379,14 +380,6 @@ final class NoteTransformer {
         }
         cache[cacheKey] = text
         return text
-    }
-
-    static func split(_ line: String) -> (label: String, body: String) {
-        guard line.hasPrefix("["), let close = line.firstIndex(of: "]"),
-              Int(line[line.index(after: line.startIndex)..<close]) != nil,
-              line[line.index(after: close)...].hasPrefix(" ") else { return ("", line) }
-        let start = line.index(close, offsetBy: 2)
-        return (String(line[..<start]), String(line[start...]))
     }
 
     static func oneLine(_ text: String) -> String {

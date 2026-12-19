@@ -22,7 +22,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(copied.count == 1 && Array(copied[0].prefix(first.count)) == first
                               && copied.joined().allSatisfy { abs($0) < 0.6 },
                               "Audio spoken after Return reached the take while the screenshot was pending")
-        try VoiceCheck.expect(VoiceCheck.copiedText(copying) == "Spoken notes:\nBefore Copy.",
+        try VoiceCheck.expect(VoiceCheck.copiedText(copying) == VoiceCheck.notes("Before Copy."),
                               "Copy after the held screenshot produced \(VoiceCheck.copiedText(copying) ?? "nil")")
 
         let reviewing = try VoiceRig(takes: [(first, 1_000)], replies: [.text("Before Review.")])
@@ -127,7 +127,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the retried take sends", seconds: 3) { removed.sends.count == 2 }
         try await VoiceCheck.waitUntil("the retried result arrives") { removed.app.voice?.isPending == false }
         try VoiceCheck.expect(removed.sends.headers[1].contains("sk-added-key")
-                              && removed.app.review?.spokenText == "Spoken notes:\nSent with the new key.",
+                              && removed.app.review?.spokenText == VoiceCheck.notes("Sent with the new key."),
                               "Retry after adding the key must send with it and produce the notes")
         removed.app.settings?.window.close()
         removed.app.teardown()
@@ -144,7 +144,7 @@ extension AnnotateApp {
         try VoiceCheck.expect(sent[0].contains(fixtureKey) && sent[1].contains("sk-replaced-key") && !sent[1].contains(fixtureKey),
                               "The send after a key change must carry the new key, sent \(sent.count) requests")
         try await VoiceCheck.waitUntil("the new key's result arrives") { replaced.app.voice?.isPending == false }
-        try VoiceCheck.expect(replaced.app.review?.spokenText == "Spoken notes:\nSent with the new key.",
+        try VoiceCheck.expect(replaced.app.review?.spokenText == VoiceCheck.notes("Sent with the new key."),
                               "The restarted attempt must produce the notes")
         replaced.app.teardown()
     }
@@ -202,7 +202,7 @@ extension AnnotateApp {
                               && Array(received[2].prefix(quiet.count)) == quiet, "Short and quiet takes must send their own audio")
         await app.openReview()
         try await VoiceCheck.waitUntil("review settles") { app.voice?.isPending == false }
-        try VoiceCheck.expect(app.review?.spokenText == "Spoken notes:\nYes. Quiet. Rollover.",
+        try VoiceCheck.expect(app.review?.spokenText == VoiceCheck.notes("Yes. Quiet. Rollover."),
                               "Short and quiet takes must reach the notes, got \(app.review?.spokenText ?? "nil")")
         app.teardown()
     }

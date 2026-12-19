@@ -1,6 +1,6 @@
 # Voice notes
 
-A user turns Voice on in the picker, or at any moment while recording, and talks while marking. Each recording stretch becomes a take that the chosen provider transcribes, and Finish adds the words as a `Spoken notes:` block placed next to the screenshots they describe.
+A user turns Voice on in the picker, or at any moment while recording, and talks while marking. Each recording stretch becomes a take that the chosen provider transcribes, and Finish adds the words as a `<spoken_notes>` block, each part in a `<screenshot index="n">` tag for the image it describes.
 
 ## Sub-features
 
@@ -9,7 +9,8 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - `switch` is the `Voice` button in the recording toolbar, shown only when a provider key is saved. Turning it off ends the take and sends it for transcription; turning it on starts another. While off it shows a red crossed microphone. While paused, turning it on takes effect at Resume. The choice is remembered for the next session. A missing key, a refused key, a denied microphone or a failed input leaves Voice off with a notice and never ends the capture; the first use brings up the macOS prompt with Annotate's windows out of its way.
 - `level` shows the microphone level in the `Voice` button.
 - `transcribe` sends each take's audio with the key saved at that moment. Transcribe again, or Retry in review, resends a failed take.
-- `notes` formats the words into Capture v1 text, grouped by screenshot.
+- `notes` formats the words into Capture v1 text, grouped by screenshot. Words carry no clock times: the images are the only thing a reader could match them to, and the tags already do that. The exact rules are in the [README](../../README.md).
+- `word times` come from Groq, which needs a request option, and from xAI and ElevenLabs, which send them unasked. Words the provider spelled differently in its word list are placed between their neighbours.
 - `failures` covers a denied microphone, a missing key, a failed input and a failed transcription. A failed take stops Finish above the toolbar with the reason, `The audio is kept.`, `Transcribe again` or `Open Providers`, and `Copy without voice`; the microphone stays closed until the user acts. Provider replies are named: a refused key (401 or 403, which also marks the key `Refused · 401` in Providers and makes the picker name it), out of credit (402, or a 429 that will not clear), a rate limit with its wait, a timeout and a lost network.
 - `history` hands each take's audio, transcript, timing and screenshot to History when the session finishes, and the audio becomes the soundtrack of a video recording. Quit and keep hands over the live take's audio without waiting for its transcript.
 
@@ -29,7 +30,8 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L56): the toolbar button, the microphone prompt and the notices that leave Voice off.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
 - [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L146): the failed-take notice and its actions.
-- [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L51) and [plan](../../src/notes.rs#L33): the text format and the Rust rule that assigns timed words to screenshots.
+- [WordTimes](../../Sources/AgentAnnotateKit/WordTimes.swift): asks for word times, reads them and matches them to the written text.
+- [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L62) and [plan](../../src/notes.rs#L61): the text format and the Rust rule that assigns timed words to screenshots.
 
 ## How to prove it
 
@@ -41,7 +43,7 @@ Preconditions: `make check` builds against the Viky Engine checkout. The voice r
 - **Provider replies.** `--journey` classifies 401, 402, 429 with and without a wait, a timeout and a lost network; finishes into out of credit and a rate limit; and follows a refused key to `Refused · 401`, Replace and the picker notice. It also checks the microphone level reaches the toolbar.
 - **Keys.** `--voice` covers a key change mid-request, a removed key failing the take while another provider has a key, Retry after adding a key, Remove beating an in-flight verification, and the shipping transcriber uploading WAV through an injected transport.
 - **Soundtrack.** `--journey` checks that takes line up with the clips; see [video](video.md).
-- **Word placement.** `cargo test --locked` covers the screenshot rule, removed screenshots and the 500 ms timing trust limit.
+- **Word placement.** `cargo test --locked` covers the screenshot rule, the sentence rule, removed screenshots and the 500 ms timing trust limit. The `word times` case of `--voice` answers a real request with Groq and ElevenLabs replies and with a plain one.
 - **Provider and model.** `--settings` covers General offering only providers with a saved key, the catalog models, the OpenAI `gpt-transcribe` default, the first saved key setting the choice, a removed key leaving the choice in place, and the needs-key row.
 - **Live.** Owner only: the real microphone and its permission prompt, a real key and request for each provider, and the Keychain. See [the testing guide](../../test/TESTING.md#owner-only-checks).
 
@@ -53,5 +55,5 @@ Automated: `make check`.
 - Audio after the user's click must never reach a take. Any new action that ends or pauses recording closes the gate synchronously in its click handler, before any await, the way `holdVoice` does.
 - Pause inside the instant a take hits its 300-second limit can still admit audio the microphone already delivered. The engine refuses the gate once its timer has asked to stop.
 - A take that ended while paused has no timing, so History gets no screenshot index for it and its words form one untimed line.
-- OpenAI transcripts carry no per-word times through Viky Engine today, so every real OpenAI take is one untimed line. Timed placement is reachable only through the fixture and the Rust tests.
+- OpenAI, Fireworks, Mistral and OpenRouter takes have no word times, so each is one line without a tag. Viky Engine drops the word times it receives, so `WordTimes` reads them from the same answer.
 - The `--voice` mode prints one line only when every case passes; a failure lists each failing case by name.

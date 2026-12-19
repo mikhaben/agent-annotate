@@ -110,7 +110,7 @@ extension JourneyCheck {
         try await VoiceCheck.mark(session)
         await app.openReview()
         let review = try unwrap(app.review)
-        review.setVoice(notes: "Spoken notes:\nLead in.\n[2] The footer.", transcribing: false, failure: nil, retry: false)
+        review.setVoice(notes: VoiceCheck.notes("Lead in.\n[2] The footer."), transcribing: false, failure: nil, retry: false)
         let views = VoiceCheck.subviews(of: review.view)
         let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }
         try VoiceCheck.expect(labels.contains("Lead in.") && labels.contains("The footer.")

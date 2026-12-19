@@ -82,11 +82,11 @@ extension AnnotateApp {
         try VoiceCheck.expect(review.voiceStatusText == "Voice recording failed: the scripted microphone disconnected"
                               && (try VoiceCheck.button("Retry", in: review.view)).isHidden,
                               "Review must keep the capture failure without a Retry that resends nothing, got \(review.voiceStatusText ?? "nil")")
-        try VoiceCheck.expect(review.spokenText == "Spoken notes:\nKept note.", "Review must show the kept words")
+        try VoiceCheck.expect(review.spokenText == VoiceCheck.notes("Kept note."), "Review must show the kept words")
         app.resume()
         _ = app.key(try VoiceCheck.enter())
         try await VoiceCheck.waitUntil("the kept words land") { app.landing != nil && app.landingJob == nil }
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nKept note.",
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Kept note."),
                               "A microphone that failed after speech must still land the kept words")
         app.teardown()
 
@@ -98,7 +98,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the microphone opens") { stopping.microphone.isOpen }
         await stopped.openReview()
         try await VoiceCheck.waitUntil("the take settles") { stopped.voice?.isPending == false && !stopping.script.received.isEmpty }
-        try VoiceCheck.expect(stopped.review?.spokenText == "Spoken notes:\nKept at stop.",
+        try VoiceCheck.expect(stopped.review?.spokenText == VoiceCheck.notes("Kept at stop."),
                               "A failure while stopping must keep the take, got \(stopped.review?.spokenText ?? "nil")")
         stopped.teardown()
 
@@ -150,7 +150,7 @@ extension AnnotateApp {
         let received = rig.script.received
         try VoiceCheck.expect(Array(received[0].prefix(first.count)) == first && Array(received[1].prefix(second.count)) == second,
                               "Each take must be collected in full before the next one starts")
-        try VoiceCheck.expect(app.review?.spokenText == "Spoken notes:\nBefore the limit. After the limit.",
+        try VoiceCheck.expect(app.review?.spokenText == VoiceCheck.notes("Before the limit. After the limit."),
                               "Both takes must reach the notes, got \(app.review?.spokenText ?? "nil")")
         app.teardown()
     }
@@ -193,7 +193,7 @@ extension AnnotateApp {
                               "A failed voice-only finish must leave the clipboard alone")
         try VoiceCheck.button("Transcribe again", in: dock.view).performClick(nil)
         try await VoiceCheck.waitUntil("Transcribe again lands") { app.landing != nil && app.landingJob == nil }
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nRetried.", "Transcribe again must copy the notes")
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Retried."), "Transcribe again must copy the notes")
         app.teardown()
     }
 
@@ -271,7 +271,7 @@ extension AnnotateApp {
         try VoiceCheck.button("Retry", in: review.view).performClick(nil)
         try await VoiceCheck.waitUntil("Retry with a new key finishes") { app.voice?.isPending == false && rig.script.received.count == 3 }
         try VoiceCheck.expect(rig.usedKeys.last == "sk-third-key" && rig.script.received[2] == rig.script.received[0]
-                              && review.spokenText == "Spoken notes:\nThird time.", "Retry after saving a key must succeed")
+                              && review.spokenText == VoiceCheck.notes("Third time."), "Retry after saving a key must succeed")
         app.teardown()
     }
 
@@ -317,7 +317,8 @@ extension AnnotateApp {
         for provider in Provider.allCases {
             for model in provider.voiceModels {
                 let live = VoiceServices.live.makeTranscriber(VoiceChoice(provider: provider, model: model.id), fixtureKey)
-                let compress = Mirror(reflecting: live).children.first { $0.label == "compress" }?.value as? Bool
+                let engine = (live as? TimedTranscriber)?.engine
+                let compress = engine.flatMap { Mirror(reflecting: $0).children.first { $0.label == "compress" }?.value as? Bool }
                 try VoiceCheck.expect(compress == false, "The \(provider.name) transcriber must not compress uploads")
             }
         }
@@ -328,7 +329,7 @@ extension AnnotateApp {
             throw VoiceFailure(message: "A spoken take with words must be kept")
         }
         let copied = SpokenNotes.compose(instructions: "Typed one\nTyped two", takes: [take], shots: [])
-        try VoiceCheck.expect(copied == "Typed one\nTyped two\n\nSpoken notes:\nfirst second third",
+        try VoiceCheck.expect(copied == "Typed one\nTyped two\n\n" + VoiceCheck.notes("first second third"),
                               "Line breaks inside a spoken take must become spaces, got \(copied)")
     }
 
@@ -339,9 +340,9 @@ extension AnnotateApp {
         try await VoiceCheck.mark(session)
         try session.review()
         let review = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
-        review.setVoice(notes: "Spoken notes:\nShort.", transcribing: false, failure: nil, retry: false)
+        review.setVoice(notes: VoiceCheck.notes("Short."), transcribing: false, failure: nil, retry: false)
         let short = review.view.fittingSize.height
-        let long = "Spoken notes:\n" + (1...200).map { "Line \($0) of a long spoken note that keeps going" }.joined(separator: "\n")
+        let long = VoiceCheck.notes((1...200).map { "Line \($0) of a long spoken note that keeps going" }.joined(separator: "\n"))
         review.setVoice(notes: long, transcribing: false, failure: nil, retry: false)
         let tall = review.view.fittingSize.height
         try VoiceCheck.expect(tall == short, "Long spoken notes must scroll inside review, height \(short) became \(tall)")
@@ -349,7 +350,7 @@ extension AnnotateApp {
         for reason in ["Transcription failed: the network connection was lost.",
                        "Transformation 1 failed: OpenAI returned HTTP 401: Incorrect API key provided for this request."] {
             let fresh = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
-            fresh.setVoice(notes: "Spoken notes:\nShort.", transcribing: false, failure: reason, retry: true)
+            fresh.setVoice(notes: VoiceCheck.notes("Short."), transcribing: false, failure: reason, retry: true)
             let host = DockFixtureBackdrop(frame: CGRect(x: 0, y: 0, width: 1120, height: 650))
             let fit = fresh.view.fittingSize
             fresh.view.frame = CGRect(x: round(560 - fit.width / 2), y: 26, width: fit.width, height: fit.height)

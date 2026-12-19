@@ -340,7 +340,7 @@ extension AnnotateApp {
         try place(refused.view, in: frame, to: directory + "/dock-picker-voice-error.png")
         try session.review()
         let review = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
-        review.setVoice(notes: "Spoken notes:\nFix the header.\n[2] And the footer.", transcribing: false, failure: nil,
+        review.setVoice(notes: VoiceCheck.notes("Fix the header.\n[2] And the footer."), transcribing: false, failure: nil,
                         retry: false)
         try await VoiceCheck.waitUntil("the review pictures load") { !review.isLoading }
         try place(review.view, in: frame, to: directory + "/dock-review.png")

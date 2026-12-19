@@ -17,7 +17,7 @@ extension AnnotateApp {
         try await HistoryCheck.movie(at: clip)
         try await store.save(try HistoryCheck.session(
             started: .now, shots: 3, voice: [HistoryCheck.take(seconds: 4, transcript: "one two three", screenshot: 2, first: second / 2)],
-            video: clip, instructions: "Fix these.", notes: "Spoken notes:\n[1] one\n[2] two\n[3] three",
+            video: clip, instructions: "Fix these.", notes: VoiceCheck.notes("[1] one\n[2] two\n[3] three"),
             notesShots: [NotesShot(captured: second, kept: true), NotesShot(captured: 2 * second, kept: false),
                          NotesShot(captured: 3 * second, kept: true), NotesShot(captured: 4 * second, kept: true)]))
         try await store.save(try HistoryCheck.session(started: Date(timeIntervalSinceNow: -3600), target: "Other", shots: 1))
@@ -36,8 +36,8 @@ extension AnnotateApp {
         try pressShot(2)
         try await VoiceCheck.waitUntil("the second screenshot goes") { (try? manifest().screenshots) == ["1.png", "3.png"] }
         var now = try manifest()
-        try HistoryCheck.expect(now.spokenNotes == "Spoken notes:\n[1] one two\n[2] three"
-                                && now.copiedText == "Fix these.\n\nSpoken notes:\n[1] one two\n[2] three",
+        try HistoryCheck.expect(now.spokenNotes == VoiceCheck.notes("[1] one two\n[2] three")
+                                && now.copiedText == "Fix these.\n\n" + VoiceCheck.notes("[1] one two\n[2] three"),
                                 "Words must follow the screenshots that stay, got \(now.copiedText)")
         try HistoryCheck.expect(now.notesShots.map(\.kept) == [true, false, false, true] && now.voice.first?.screenshot == 1,
                                 "Transcribing again must number the screenshots that stay")
@@ -53,7 +53,7 @@ extension AnnotateApp {
         try pressShot(1)
         try await VoiceCheck.waitUntil("the first screenshot goes") { (try? exists("1.png")) == false }
         now = try manifest()
-        try HistoryCheck.expect(now.screenshots == ["3.png"] && now.spokenNotes == "Spoken notes:\none two three",
+        try HistoryCheck.expect(now.screenshots == ["3.png"] && now.spokenNotes == VoiceCheck.notes("one two three"),
                                 "One screenshot left needs no numbers, got \(now.spokenNotes)")
         try press("Delete voice and text")
         try await VoiceCheck.waitUntil("the words go") { (try? exists("voice-1.m4a")) == false }

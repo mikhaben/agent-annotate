@@ -29,7 +29,7 @@ extension ToolbarCheck {
                               && app.voice?.takes.first?.samples.prefix(spoken.count).elementsEqual(spoken) == true,
                               "Turning voice off must end the take, keep its audio and words and go on recording")
         try await JourneyCheck.finish(app)
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nJoined late." && app.landing?.silence == false
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Joined late.") && app.landing?.silence == false
                               && rig.archive.saved.first?.voice.count == 1,
                               "Finish must copy and keep what was said before voice went off, got \(VoiceCheck.copiedText(rig) ?? "nil")")
         app.teardown()
@@ -54,7 +54,7 @@ extension ToolbarCheck {
         try await VoiceCheck.waitUntil("a second take starts") { rig.microphone.opened == 2 }
         app.handle(.voice)
         try await VoiceCheck.waitUntil("the second take is transcribed") { app.voice?.spoken.count == 2 }
-        try VoiceCheck.expect(session.spokenNotes == "Spoken notes:\n[1] header\n[2] footer",
+        try VoiceCheck.expect(session.spokenNotes == VoiceCheck.notes("[1] header\n[2] footer"),
                               "Words must stay under the screenshot they were said over across a gap, got \(session.spokenNotes ?? "nil")")
         let starts = app.voice?.takes.flatMap(\.stretches).map(\.start) ?? []
         try VoiceCheck.expect(starts == [1_000_000_000, 9_000_000_000], "The soundtrack must keep the silence between takes, got \(starts)")
@@ -150,7 +150,7 @@ extension ToolbarCheck {
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
         app.handle(.voice)
         try await JourneyCheck.finish(app)
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nLast words.", "Finish right after voice goes off must wait for its words")
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Last words."), "Finish right after voice goes off must wait for its words")
         app.teardown()
 
         rig.holdingAccess = true

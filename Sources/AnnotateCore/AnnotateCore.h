@@ -41,6 +41,7 @@ typedef struct {
 typedef struct {
     uint64_t start;
     bool timed;
+    bool opens;
 } AnnotateSpoken;
 
 bool annotate_take_is_timed(bool has_word_times, bool has_offset, uint64_t observed_offset);

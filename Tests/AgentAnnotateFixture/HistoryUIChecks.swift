@@ -52,7 +52,7 @@ enum HistoryUI {
     static func unplaced(started: Date) throws -> FinishedSession {
         try HistoryCheck.session(started: started, target: "Unplaced",
                                  voice: [HistoryCheck.take(seconds: 4, transcript: longTranscript, screenshot: 0, first: nil)],
-                                 notes: "Spoken notes:\n" + longTranscript)
+                                 notes: VoiceCheck.notes(longTranscript))
     }
 
     static func seed(_ store: SessionStore) async throws {
@@ -69,10 +69,10 @@ enum HistoryUI {
         try await HistoryCheck.movie(at: clip)
         try await store.save(try HistoryCheck.session(started: today.addingTimeInterval(-day + 17 * 3600), target: "Built-in Display",
                                                 voice: [HistoryCheck.take(seconds: 3, transcript: "Watch the header", screenshot: 0, first: nil)],
-                                                video: clip, notes: "Spoken notes:\nWatch the header while I scroll."))
+                                                video: clip, notes: VoiceCheck.notes("Watch the header while I scroll.")))
         try await store.save(try HistoryCheck.session(started: today.addingTimeInterval(-4 * day + 16 * 3600), target: "Today", shots: 3,
                                                 voice: [HistoryCheck.take(seconds: 5, transcript: "Three steps", screenshot: 0, first: nil)],
-                                                notes: "Spoken notes:\nThree steps in the list.\n[1] Tick this one.\n[2] See how the next row jumps up."))
+                                                notes: VoiceCheck.notes("Three steps in the list.\n[1] Tick this one.\n[2] See how the next row jumps up.")))
         try await VoiceCheck.waitUntil("the seeded video is measured") {
             store.sessions().contains { $0.manifest?.videoSeconds != nil }
         }

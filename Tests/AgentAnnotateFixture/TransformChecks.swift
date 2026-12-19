@@ -109,7 +109,7 @@ extension AnnotateApp {
                               "The dock must say Transforming… with a spinner while copy waits")
         rig.releaseText()
         try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.session == nil }
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Typed note.\n\nSpoken notes:\ntwo(one(Fix the header.))",
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Typed note.\n\n" + VoiceCheck.notes("two(one(Fix the header.))"),
                               "Transformations must run in order on the spoken notes, got \(VoiceCheck.copiedText(rig) ?? "nil")")
         try VoiceCheck.expect(rig.textRequests.map { VoiceRig.bearer($0) } == [fixtureKey, TransformCheck.groqKey],
                               "Each step must use its own provider's key")
@@ -127,7 +127,7 @@ extension AnnotateApp {
         let (app, _, _) = try await TransformCheck.record(rig)
         _ = app.key(try VoiceCheck.enter())
         try await VoiceCheck.waitUntil("the copy finishes") { VoiceCheck.copiedText(rig) != nil }
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nFix the heading.",
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Fix the heading."),
                               "An empty reply must keep its input, got \(VoiceCheck.copiedText(rig) ?? "nil")")
 
         let plain = try TransformCheck.rig()
@@ -135,7 +135,7 @@ extension AnnotateApp {
         let (copying, _, _) = try await TransformCheck.record(plain)
         _ = copying.key(try VoiceCheck.enter())
         try await VoiceCheck.waitUntil("the copy finishes") { VoiceCheck.copiedText(plain) != nil }
-        try VoiceCheck.expect(plain.textRequests.isEmpty && VoiceCheck.copiedText(plain) == "Spoken notes:\nFix the header.",
+        try VoiceCheck.expect(plain.textRequests.isEmpty && VoiceCheck.copiedText(plain) == VoiceCheck.notes("Fix the header."),
                               "With no transformations nothing is sent")
     }
 
@@ -153,7 +153,7 @@ extension AnnotateApp {
         let status = review.voiceStatusText ?? ""
         try VoiceCheck.expect(status == "Transformation 1 failed: OpenAI returned HTTP 401: Incorrect API key [key].",
                               "Review must show the provider's reason without the key, got \(status)")
-        try VoiceCheck.expect(review.spokenText == "Spoken notes:\nFix the header.", "Review must show the untransformed notes")
+        try VoiceCheck.expect(review.spokenText == VoiceCheck.notes("Fix the header."), "Review must show the untransformed notes")
         try VoiceCheck.expect(rig.pasteboard.pasteboardItems?.isEmpty != false, "A failed transformation must not copy")
         try VoiceCheck.expect(try VoiceCheck.button("Retry", in: review.view).isHidden == false, "Review must offer Retry")
         try VoiceCheck.expect(![dock.noticeText ?? "", app.dockNotice?.text ?? ""].contains { $0.contains(fixtureKey) },
@@ -161,11 +161,11 @@ extension AnnotateApp {
         rig.textReply = { request in (200, VoiceRig.chat("Fixed: \(VoiceRig.userText(request))")) }
         try VoiceCheck.button("Retry", in: review.view).performClick(nil)
         try await VoiceCheck.waitUntil("Retry finishes") { app.notesOutcome != .running }
-        try VoiceCheck.expect(review.voiceStatusText == nil && review.spokenText == "Spoken notes:\nFixed: Fix the header.",
+        try VoiceCheck.expect(review.voiceStatusText == nil && review.spokenText == VoiceCheck.notes("Fixed: Fix the header."),
                               "A successful retry must show the transformed notes")
         try VoiceCheck.button("Copy", in: review.view).performClick(nil)
         await app.landingJob?.value
-        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Spoken notes:\nFixed: Fix the header.",
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig) == VoiceCheck.notes("Fixed: Fix the header."),
                               "Review copy after retry produced \(VoiceCheck.copiedText(rig) ?? "nil")")
         app.teardown()
 
@@ -179,7 +179,7 @@ extension AnnotateApp {
         guard let shown = plain.review else { throw VoiceFailure(message: "A failed transformation must open review") }
         try VoiceCheck.button("Copy", in: shown.view).performClick(nil)
         await plain.landingJob?.value
-        try VoiceCheck.expect(VoiceCheck.copiedText(failing) == "Spoken notes:\nFix the header.", "Copy in review copies what review shows")
+        try VoiceCheck.expect(VoiceCheck.copiedText(failing) == VoiceCheck.notes("Fix the header."), "Copy in review copies what review shows")
         plain.teardown()
     }
 
@@ -193,7 +193,7 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the failure opens review") { app.review != nil }
         try VoiceCheck.expect(app.review?.voiceStatusText == "Transformation 2 failed: no Mistral key is saved.",
                               "A row without a key must fail visibly, got \(app.review?.voiceStatusText ?? "nil")")
-        try VoiceCheck.expect(app.review?.spokenText == "Spoken notes:\nFix the header." && rig.textRequests.count == 1,
+        try VoiceCheck.expect(app.review?.spokenText == VoiceCheck.notes("Fix the header.") && rig.textRequests.count == 1,
                               "A failed chain shows the untransformed notes")
         app.teardown()
     }
@@ -205,17 +205,17 @@ extension AnnotateApp {
         let (app, _, _) = try await TransformCheck.record(rig)
         await app.openReview()
         guard let review = app.review else { throw VoiceFailure(message: "Review must open") }
-        try await VoiceCheck.waitUntil("review shows transformed notes") { review.spokenText == "Spoken notes:\none(Fix the header.)" }
+        try await VoiceCheck.waitUntil("review shows transformed notes") { review.spokenText == VoiceCheck.notes("one(Fix the header.)") }
         app.setTransformations([TransformCheck.spelling, TransformCheck.bullets])
-        try await VoiceCheck.waitUntil("the longer list runs") { review.spokenText == "Spoken notes:\ntwo(one(Fix the header.))" }
+        try await VoiceCheck.waitUntil("the longer list runs") { review.spokenText == VoiceCheck.notes("two(one(Fix the header.))") }
         try VoiceCheck.expect(rig.textRequests.count == 3, "A changed list must run again")
         app.setTransformations([TransformCheck.spelling])
         try await VoiceCheck.quiet()
-        try VoiceCheck.expect(rig.textRequests.count == 3 && review.spokenText == "Spoken notes:\none(Fix the header.)",
+        try VoiceCheck.expect(rig.textRequests.count == 3 && review.spokenText == VoiceCheck.notes("one(Fix the header.)"),
                               "An unchanged list and notes must reuse the cached result")
         try VoiceCheck.button("Copy", in: review.view).performClick(nil)
         await app.landingJob?.value
-        try VoiceCheck.expect(rig.textRequests.count == 3 && VoiceCheck.copiedText(rig) == "Spoken notes:\none(Fix the header.)",
+        try VoiceCheck.expect(rig.textRequests.count == 3 && VoiceCheck.copiedText(rig) == VoiceCheck.notes("one(Fix the header.)"),
                               "Copy must reuse the transformed notes")
         app.teardown()
     }
@@ -235,7 +235,7 @@ extension AnnotateApp {
         rig.releaseText()
         try await VoiceCheck.waitUntil("the resend finishes") { app.notesOutcome != .running }
         try VoiceCheck.expect(rig.textCancelled == 1 && VoiceRig.bearer(rig.textRequests[1]) == "sk-replaced"
-                              && app.review?.spokenText == "Spoken notes:\nwith sk-replaced",
+                              && app.review?.spokenText == VoiceCheck.notes("with sk-replaced"),
                               "A key change must cancel the request in flight and resend with the new key")
         app.teardown()
     }

@@ -1,4 +1,5 @@
 pub(crate) const TRUSTED_OFFSET_NANOSECONDS: u64 = 500_000_000;
+pub(crate) const SENTENCE_REACH_NANOSECONDS: u64 = 3_000_000_000;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,6 +13,7 @@ pub struct Shot {
 pub struct Spoken {
     pub start: u64,
     pub timed: bool,
+    pub opens: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -30,6 +32,32 @@ pub(crate) fn take_is_timed(has_word_times: bool, observed_offset: Option<u64>) 
     has_word_times && observed_offset.is_some_and(|offset| offset <= TRUSTED_OFFSET_NANOSECONDS)
 }
 
+fn sentence_start(captured: u64, spoken: &[Spoken]) -> u64 {
+    let words = || spoken.iter().filter(|word| word.timed);
+    let under_way = words()
+        .find(|word| word.start > captured)
+        .is_some_and(|next| !next.opens);
+    if !under_way {
+        return captured;
+    }
+    words()
+        .rev()
+        .find(|word| word.opens && word.start <= captured)
+        .map(|opening| opening.start)
+        .filter(|start| captured - start <= SENTENCE_REACH_NANOSECONDS)
+        .unwrap_or(captured)
+}
+
+fn first_words(kept: &[u64], spoken: &[Spoken]) -> Vec<u64> {
+    let mut starts: Vec<u64> = Vec::with_capacity(kept.len());
+    for &captured in kept {
+        let start = sentence_start(captured, spoken);
+        let taken = starts.last().is_some_and(|previous| start <= *previous);
+        starts.push(if taken { captured } else { start });
+    }
+    starts
+}
+
 pub(crate) fn plan(shots: &[Shot], spoken: &[Spoken]) -> Plan {
     let mut kept: Vec<u64> = shots
         .iter()
@@ -37,16 +65,15 @@ pub(crate) fn plan(shots: &[Shot], spoken: &[Spoken]) -> Plan {
         .map(|shot| shot.captured)
         .collect();
     kept.sort_unstable();
+    let starts = first_words(&kept, spoken);
     let mut lines: Vec<Line> = Vec::new();
     let mut unit_lines = Vec::with_capacity(spoken.len());
     for (unit, spoken) in spoken.iter().enumerate() {
         let line = if kept.len() < 2 {
             Line::Group(None)
         } else if spoken.timed {
-            Line::Group(
-                kept.partition_point(|captured| *captured <= spoken.start)
-                    .checked_sub(1),
-            )
+            let begun = starts.partition_point(|start| *start <= spoken.start);
+            Line::Group(Some(begun.saturating_sub(1)))
         } else {
             Line::Untimed(unit)
         };
@@ -91,13 +118,25 @@ mod tests {
     }
 
     fn word(start: u64) -> Spoken {
-        Spoken { start, timed: true }
+        Spoken {
+            start,
+            timed: true,
+            opens: true,
+        }
+    }
+
+    fn running(start: u64) -> Spoken {
+        Spoken {
+            opens: false,
+            ..word(start)
+        }
     }
 
     fn untimed(start: u64) -> Spoken {
         Spoken {
             start,
             timed: false,
+            opens: true,
         }
     }
 
@@ -130,13 +169,54 @@ mod tests {
     }
 
     #[test]
-    fn words_before_the_first_screenshot_form_an_unlabelled_lead_in() {
+    fn words_before_the_first_screenshot_belong_to_it() {
         let shots = [shot(100), shot(200)];
         let spoken = [word(10), word(99), word(120), word(250)];
         assert_eq!(
             lines(&plan(&shots, &spoken)),
-            vec![(0, vec![0, 1]), (1, vec![2]), (2, vec![3])]
+            vec![(1, vec![0, 1, 2]), (2, vec![3])]
         );
+    }
+
+    #[test]
+    fn a_screenshot_taken_mid_sentence_takes_the_sentence_from_its_start() {
+        let shots = [shot(100), shot(250)];
+        let spoken = [word(110), word(200), running(240), running(260), word(300)];
+        assert_eq!(
+            lines(&plan(&shots, &spoken)),
+            vec![(1, vec![0]), (2, vec![1, 2, 3, 4])]
+        );
+    }
+
+    #[test]
+    fn two_screenshots_in_one_sentence_split_it_where_the_second_was_taken() {
+        let shots = [shot(100), shot(250)];
+        let spoken = [word(50), running(150), running(260)];
+        assert_eq!(
+            lines(&plan(&shots, &spoken)),
+            vec![(1, vec![0, 1]), (2, vec![2])]
+        );
+    }
+
+    #[test]
+    fn a_sentence_running_longer_than_three_seconds_splits_where_the_screenshot_was_taken() {
+        let second = 1_000_000_000;
+        let shots = [shot(second), shot(6 * second)];
+        for (opened, expected) in [
+            (2, vec![(1, vec![0, 1]), (2, vec![2])]),
+            (3, vec![(2, vec![0, 1, 2])]),
+        ] {
+            let spoken = [
+                word(opened * second),
+                running(5 * second),
+                running(7 * second),
+            ];
+            assert_eq!(
+                lines(&plan(&shots, &spoken)),
+                expected,
+                "a run-on transcript without punctuation must not pull minutes of speech to the next screenshot"
+            );
+        }
     }
 
     #[test]
@@ -151,12 +231,12 @@ mod tests {
     }
 
     #[test]
-    fn words_of_a_removed_first_screenshot_join_the_lead_in() {
+    fn words_of_a_removed_first_screenshot_join_the_next_one() {
         let shots = [removed(100), shot(200), shot(300)];
         let spoken = [word(50), word(150), word(250), word(350)];
         assert_eq!(
             lines(&plan(&shots, &spoken)),
-            vec![(0, vec![0, 1]), (1, vec![2]), (2, vec![3])]
+            vec![(1, vec![0, 1, 2]), (2, vec![3])]
         );
     }
 
