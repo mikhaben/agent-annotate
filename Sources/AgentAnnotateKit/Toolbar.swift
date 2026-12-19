@@ -138,9 +138,13 @@ final class Frost: NSView {
         pin(blur, inside: self)
         pin(Surface(fill: Theme.dockBackground, radius: radius, ring: Theme.selectionRing), inside: self)
         pin(content, inside: self, insets: insets)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: Pointer.options, owner: self))
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
 }
 
 final class SpinnerView: NSView {

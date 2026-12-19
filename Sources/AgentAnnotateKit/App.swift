@@ -115,6 +115,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         monitorTermination()
+        Pointer.followInBackground()
         NSApp.mainMenu = Self.makeMainMenu()
         installStatusMenu()
         installHistory()

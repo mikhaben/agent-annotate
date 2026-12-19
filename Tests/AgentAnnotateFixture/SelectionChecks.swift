@@ -229,12 +229,16 @@ enum SelectionCheck {
         let last = Pick(target: .display(1, region: region), frame: region, mode: .region, label: "Region")
         let rig = SelectionRig(.region, last: last)
         let left = try rig.view(SelectionRig.left)
-        try expect(rig.overlay.lit == last && rig.overlay.lastUsed && left.label.tail == "Last used" && left.hole == region,
+        try expect(rig.overlay.lit == last && rig.overlay.lastUsed && left.label.tail == "Last used ↩" && left.hole == region,
                    "The last target must be lit and marked Last used")
         try rig.send(.mouseMoved, CGPoint(x: 102, y: 101), on: SelectionRig.left)
-        try expect(rig.overlay.lit == last, "A trembling hand must keep the last target")
-        try rig.send(.mouseMoved, CGPoint(x: 110, y: 100), on: SelectionRig.left)
-        try expect(rig.overlay.lit == nil && left.cover.opacity == 1, "Moving the pointer must let the last region go")
+        try rig.send(.mouseMoved, CGPoint(x: 1600, y: 700), on: SelectionRig.right)
+        try rig.drag([CGPoint(x: 900, y: 600)])
+        try expect(rig.overlay.lit == last && rig.overlay.lastUsed && left.hole == region && rig.picks.isEmpty,
+                   "The last region must stay while the pointer moves or clicks, not flash and vanish")
+        try rig.drag([CGPoint(x: 600, y: 500), CGPoint(x: 700, y: 600)])
+        try expect(rig.picks.map(\.frame) == [CGRect(x: 600, y: 500, width: 100, height: 100)] && left.label.layer.opacity == 0,
+                   "A drag must replace the last region")
         let windows = SelectionRig(.window, last: SelectionRig.notes.pick)
         try windows.send(.mouseMoved, CGPoint(x: 2100, y: 300), on: SelectionRig.right)
         try expect(windows.overlay.lit == SelectionRig.mail.pick && !windows.overlay.lastUsed,
@@ -258,8 +262,40 @@ enum SelectionCheck {
                        && !pane.panel.ignoresMouseEvents && pane.panel.frame == pane.display.frame,
                        "Each display must take the pointer while another app is active")
         }
+        let view = try rig.view(SelectionRig.left)
+        guard let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                 context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) else {
+            throw VoiceFailure(message: "Could not make a cursor event")
+        }
+        rig.overlay.left()
+        view.cursorUpdate(with: event)
+        try expect(rig.cursors.last == .crosshair, "macOS asking for the cursor must get the crosshair, not the arrow")
+        rig.overlay.left()
+        try rig.send(.leftMouseDown, CGPoint(x: 100, y: 300), on: SelectionRig.left)
+        try rig.send(.leftMouseDragged, CGPoint(x: 140, y: 340), on: SelectionRig.left)
+        try expect(rig.cursors.last == .crosshair, "A drag must keep the crosshair")
         rig.overlay.close()
         try expect(rig.cursors.last == .arrow, "Closing must give the arrow back")
+        try inkCursor(event)
+    }
+
+    private static func inkCursor(_ event: NSEvent) throws {
+        let panel = OverlayPanel(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let ink = InkView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        var cursors: [NSCursor] = []
+        ink.setCursor = { cursors.append($0) }
+        panel.contentView = ink
+        panel.ignoresMouseEvents = true
+        ink.cursorUpdate(with: event)
+        try expect(cursors.isEmpty, "With no tool the app underneath must own the cursor")
+        panel.ignoresMouseEvents = false
+        ink.cursorUpdate(with: event)
+        ink.mouseMoved(with: event)
+        ink.mouseExited(with: event)
+        try expect(cursors == [.crosshair, .crosshair, .arrow], "A drawing tool must hold the crosshair until the pointer leaves")
+        ink.updateTrackingAreas()
+        try expect(ink.trackingAreas.first?.options.contains([.activeAlways, .cursorUpdate, .mouseMoved]) == true,
+                   "The drawing layer must hear the pointer while another app is active")
     }
 
     static func motion() throws {

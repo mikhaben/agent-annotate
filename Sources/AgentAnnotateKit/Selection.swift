@@ -177,7 +177,7 @@ final class SelectionOverlay {
         let home = pick.flatMap { CaptureGeometry.part(of: $0.frame, on: panes.map(\.display))?.display.id }
         for pane in panes {
             pane.light(pick?.frame, corner: pick?.target.corner ?? 0, slides: true)
-            pane.view.name(pane.display.id == home ? pick?.label : nil, tail: lastUsed ? "Last used" : "", slides: true)
+            pane.view.name(pane.display.id == home ? pick?.label : nil, tail: lastUsed ? "Last used ↩" : "", slides: true)
         }
         changed?()
     }
@@ -188,12 +188,15 @@ final class SelectionOverlay {
         pointer = point
         if let display, display.id != before?.id { reachedDisplay?(display) }
         takeKeyboard()
-        setCursor(.crosshair)
+        aim()
+        if mode == .region { return }
         if let rested, hypot(point.x - rested.x, point.y - rested.y) < RegionDrag.slop { return }
         rested = nil
         let next = underPointer
         if next != lit || lastUsed { light(next, lastUsed: false) }
     }
+
+    func aim() { setCursor(.crosshair) }
 
     func left() { if !pressed { setCursor(.arrow) } }
 
@@ -216,6 +219,7 @@ final class SelectionOverlay {
     func move(to point: CGPoint, square: Bool) {
         guard pressed else { return }
         pointer = point
+        aim()
         guard mode == .region else {
             follow()
             return
@@ -320,8 +324,7 @@ final class SelectionView: SpotlightView {
 
     override func updateTrackingAreas() {
         for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited,
-                                                              .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: Pointer.options, owner: self))
         super.updateTrackingAreas()
     }
 
@@ -331,6 +334,7 @@ final class SelectionView: SpotlightView {
 
     override func mouseEntered(with event: NSEvent) { overlay?.moved(to: place(event)) }
     override func mouseMoved(with event: NSEvent) { overlay?.moved(to: place(event)) }
+    override func cursorUpdate(with event: NSEvent) { overlay?.aim() }
     override func mouseExited(with event: NSEvent) { overlay?.left() }
     override func mouseDown(with event: NSEvent) { overlay?.press(at: place(event)) }
 

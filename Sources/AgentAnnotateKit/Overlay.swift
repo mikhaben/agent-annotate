@@ -11,6 +11,7 @@ final class DrawingOverlay {
         panel.allowsKey = false
         panel.level = .popUpMenu
         panel.ignoresMouseEvents = true
+        panel.acceptsMouseMovedEvents = true
         let canvas = InkView(frame: CGRect(origin: .zero, size: session.frame.size))
         self.canvas = canvas
         canvas.autoresizingMask = [.width, .height]
@@ -42,6 +43,7 @@ final class DrawingOverlay {
         let takes = session.capturesPointer || session.drawing || session.savingMark
         if panel.ignoresMouseEvents == takes {
             panel.ignoresMouseEvents = !takes
+            if !takes { canvas.setCursor(.arrow) }
             panel.backgroundColor = takes ? NSColor.black.withAlphaComponent(0.02) : .clear
         }
         let moved = panel.frame != session.frame
