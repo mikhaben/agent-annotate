@@ -167,6 +167,7 @@ final class InkView: NSView {
     var move: ((CGPoint) -> Void)?
     var end: ((CGPoint) -> Void)?
     var setCursor: (NSCursor) -> Void = { $0.set() }
+    var mouseHeld: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
     private(set) var shown: [InkMark] = []
     private(set) var sheet: InkSheet?
     private(set) var arriving: InkGroup?
@@ -364,7 +365,7 @@ final class InkView: NSView {
     override func cursorUpdate(with event: NSEvent) { point(.crosshair) }
     override func mouseEntered(with event: NSEvent) { point(.crosshair) }
     override func mouseMoved(with event: NSEvent) { point(.crosshair) }
-    override func mouseExited(with event: NSEvent) { if NSEvent.pressedMouseButtons == 0 { point(.arrow) } }
+    override func mouseExited(with event: NSEvent) { if !mouseHeld() { point(.arrow) } }
     override func mouseDown(with event: NSEvent) { start?(convert(event.locationInWindow, from: nil)) }
     override func mouseDragged(with event: NSEvent) { move?(convert(event.locationInWindow, from: nil)) }
     override func mouseUp(with event: NSEvent) { end?(convert(event.locationInWindow, from: nil)) }

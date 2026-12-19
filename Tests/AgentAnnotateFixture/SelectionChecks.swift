@@ -284,6 +284,8 @@ enum SelectionCheck {
         let ink = InkView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         var cursors: [NSCursor] = []
         ink.setCursor = { cursors.append($0) }
+        var held = false
+        ink.mouseHeld = { held }
         panel.contentView = ink
         panel.ignoresMouseEvents = true
         ink.cursorUpdate(with: event)
@@ -291,6 +293,10 @@ enum SelectionCheck {
         panel.ignoresMouseEvents = false
         ink.cursorUpdate(with: event)
         ink.mouseMoved(with: event)
+        held = true
+        ink.mouseExited(with: event)
+        try expect(cursors == [.crosshair, .crosshair], "A stroke that leaves the display must keep the crosshair")
+        held = false
         ink.mouseExited(with: event)
         try expect(cursors == [.crosshair, .crosshair, .arrow], "A drawing tool must hold the crosshair until the pointer leaves")
         ink.updateTrackingAreas()
