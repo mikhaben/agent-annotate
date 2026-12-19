@@ -127,10 +127,8 @@ extension AnnotateApp {
     }
 
     static func checkTakeLimit() async throws {
-        let first = speech(0.5, frequency: 0.1)
-        let second = speech(0.5, frequency: 0.2)
-        let rig = try VoiceRig(takes: [(first, 1_000), (second, 9_000_000_000)],
-                               replies: [.text("Before the limit."), .text("After the limit.")])
+        let spoken = speech(1.5, frequency: 0.1)
+        let rig = try VoiceRig(takes: [(spoken, 1_000)], replies: [.text("Before the limit."), .text("After the limit.")])
         defer { rig.finish() }
         rig.maxTakeSeconds = 1
         let app = rig.app(voice: true)
@@ -142,16 +140,13 @@ extension AnnotateApp {
             app.handle(.pause)
             try await Task.sleep(for: .milliseconds(50))
         }
-        try await VoiceCheck.waitUntil("the limit opens a new take") { rig.microphone.opened >= 2 }
-        try VoiceCheck.expect(dock.noticeText == nil,
-                              "A long take must split into upload-sized takes without a notice, got \(dock.noticeText ?? "nil")")
+        try VoiceCheck.expect(dock.noticeText == nil && rig.microphone.opened == 1,
+                              "A long take must go on without a notice or a closed microphone, got \(dock.noticeText ?? "nil"), opened \(rig.microphone.opened)")
         await app.openReview()
-        try await VoiceCheck.waitUntil("both takes settle") { app.voice?.isPending == false && rig.script.received.count >= 2 }
-        let received = rig.script.received
-        try VoiceCheck.expect(Array(received[0].prefix(first.count)) == first && Array(received[1].prefix(second.count)) == second,
-                              "Each take must be collected in full before the next one starts")
+        try await VoiceCheck.waitUntil("both parts settle") { app.voice?.isPending == false && rig.script.received.count == 2 }
+        try VoiceCheck.expect(app.voice?.takes.flatMap(\.samples) == spoken, "The parts must hold the whole take")
         try VoiceCheck.expect(app.review?.spokenText == VoiceCheck.notes("Before the limit. After the limit."),
-                              "Both takes must reach the notes, got \(app.review?.spokenText ?? "nil")")
+                              "Both parts must reach the notes, got \(app.review?.spokenText ?? "nil")")
         app.teardown()
     }
 

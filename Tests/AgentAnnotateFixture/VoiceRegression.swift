@@ -16,6 +16,8 @@ extension AnnotateApp {
             ("line breaks", checkLineBreaks), ("review height", checkReviewHeight),
             ("word times", WordTimeCheck.run), ("action cutoff", checkActionCutoff), ("ended before click", checkEndedBeforeClick),
             ("key change stops sends", checkKeyChangeStopsSends), ("short and quiet takes", checkShortAndQuietTakes),
+            ("speech across the limit", checkSpeechAcrossLimit), ("split times", checkSplitTimes),
+            ("cut in a pause", checkCutInPause), ("actions at the limit", checkActionsAtLimit),
         ]
         for (name, check) in checks {
             do { try await check() } catch { failures.append("\(name): \(error.localizedDescription)") }

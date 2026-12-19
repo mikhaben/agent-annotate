@@ -8,6 +8,7 @@ import VikyRustRecognition
 enum VoiceAudio {
     static let inputQueueSamples = 56_000
     static let sampleRate: Double = 16_000
+    static let sampleNanoseconds = 1_000_000_000 / sampleRate
     static let minimumUploadSamples = Int(sampleRate / 10)
     static let faintestLevel: Float = 0.000_01
     static let silenceLimit = Duration.seconds(1)
@@ -156,7 +157,7 @@ final class VoiceRecorder {
         var policy = SessionPolicy()
         policy.retainTakeAudio = true
         policy.levelEventInterval = 0
-        policy.maxTakeSeconds = services.maxTakeSeconds
+        policy.maxTakeSeconds = 0
         self.policy = policy
     }
 
@@ -259,7 +260,7 @@ final class VoiceRecorder {
     }
 
     nonisolated static func stretches(_ samples: [Float], from first: UInt64, pauses: [Pause]) -> [VoiceStretch] {
-        let nanoseconds = 1_000_000_000 / VoiceAudio.sampleRate
+        let nanoseconds = VoiceAudio.sampleNanoseconds
         var stretches: [VoiceStretch] = []
         var start = first
         var offset = 0
@@ -431,8 +432,61 @@ final class VoiceRecorder {
             takes.removeAll { $0 === take }
         } else {
             take.samples = samples
-            transcribe(take)
+            let parts = parts(of: take)
+            if let index = takes.firstIndex(where: { $0 === take }) { takes.replaceSubrange(index...index, with: parts) }
+            for part in parts { transcribe(part) }
         }
+    }
+
+    private func parts(of take: Take) -> [Take] {
+        let samples = take.samples
+        let ranges = Self.split(samples.count, limit: Int(services.maxTakeSeconds * VoiceAudio.sampleRate)) {
+            Self.loudness(samples[$0])
+        }
+        guard ranges.count > 1 else { return [take] }
+        let stretches = take.stretches
+        let offset = take.paused ? Self.drift(stretches, pauses: take.pauses) : take.timing.observedOffset
+        return ranges.map { range in
+            let part = Take()
+            part.samples = Array(samples[range])
+            let first = Self.moment(range.lowerBound, in: stretches)
+            part.firstSample = first
+            part.pauses = take.pauses.filter { ($0.to ?? .max) > first }
+            if take.firstSample != nil, part.stretches.count == 1 { part.timing = TakeTiming(firstSample: first, observedOffset: offset) }
+            return part
+        }
+    }
+
+    nonisolated static func split(_ count: Int, limit: Int, loudness: (Range<Int>) -> Float) -> [Range<Int>] {
+        let block = VoiceAudio.minimumUploadSamples
+        var ranges: [Range<Int>] = []
+        var start = 0
+        while count - start > limit {
+            let latest = min(start + limit, count - block)
+            let quietest = stride(from: latest - block / 2, through: latest - limit / 30, by: -block / 2)
+                .min { loudness($0 - block / 2..<$0 + block / 2) < loudness($1 - block / 2..<$1 + block / 2) }
+            let cut = quietest ?? latest
+            ranges.append(start..<cut)
+            start = cut
+        }
+        return ranges + [start..<count]
+    }
+
+    nonisolated static func loudness(_ samples: ArraySlice<Float>) -> Float {
+        samples.reduce(0) { $0 + $1 * $1 }
+    }
+
+    private static func moment(_ index: Int, in stretches: [VoiceStretch]) -> UInt64 {
+        guard let stretch = stretches.last(where: { $0.samples.startIndex <= index }) else {
+            preconditionFailure("The first stretch starts at the first sample")
+        }
+        return stretch.start + UInt64((Double(index - stretch.samples.startIndex) * VoiceAudio.sampleNanoseconds).rounded())
+    }
+
+    private static func drift(_ stretches: [VoiceStretch], pauses: [Pause]) -> UInt64? {
+        guard let end = pauses.last, end.to == nil, let last = stretches.last else { return nil }
+        let reached = last.start + UInt64((Double(last.samples.count) * VoiceAudio.sampleNanoseconds).rounded())
+        return max(reached, end.from) - min(reached, end.from)
     }
 
     private func transcribe(_ take: Take) {

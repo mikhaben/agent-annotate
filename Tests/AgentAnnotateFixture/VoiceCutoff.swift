@@ -174,9 +174,8 @@ extension AnnotateApp {
         let tiny = speech(0.05, frequency: 0.1)
         let rig = try VoiceRig(takes: [(short, 1_000), (quiet, 2_000_000_000), ([], 3_000_000_000),
                                        (tiny, 4_000_000_000), (quiet, 5_000_000_000)],
-                               replies: [.text("Yes."), .text("Quiet."), .text("Rollover.")])
+                               replies: [.text("Yes."), .text("Quiet."), .text("Still quiet.")])
         defer { rig.finish() }
-        rig.maxTakeSeconds = 1
         let app = rig.app(voice: true)
         let session = try rig.session()
         let dock = app.attachVoiceFixture(session)
@@ -192,19 +191,127 @@ extension AnnotateApp {
             try VoiceCheck.expect(rig.script.received.count == sent, message)
             app.resume()
         }
-        try await VoiceCheck.waitUntil("a quiet take ends at the limit and is sent") {
-            rig.microphone.opened == 6 && rig.script.received.count == 3
-        }
-        try VoiceCheck.expect(dock.noticeText == nil,
-                              "A take split at the upload limit must continue silently, got \(dock.noticeText ?? "nil")")
+        try await VoiceCheck.waitUntil("take 5 opens") { rig.microphone.opened == 5 }
+        await app.openReview()
+        try await VoiceCheck.waitUntil("review settles") { app.voice?.isPending == false && rig.script.received.count == 3 }
+        try VoiceCheck.expect(dock.noticeText == nil, "Short and quiet takes must bring no notice, got \(dock.noticeText ?? "nil")")
         let received = rig.script.received
         try VoiceCheck.expect(Array(received[0].prefix(short.count)) == short && Array(received[1].prefix(quiet.count)) == quiet
                               && Array(received[2].prefix(quiet.count)) == quiet, "Short and quiet takes must send their own audio")
-        await app.openReview()
-        try await VoiceCheck.waitUntil("review settles") { app.voice?.isPending == false }
-        try VoiceCheck.expect(app.review?.spokenText == VoiceCheck.notes("Yes. Quiet. Rollover."),
+        try VoiceCheck.expect(app.review?.spokenText == VoiceCheck.notes("Yes. Quiet. Still quiet."),
                               "Short and quiet takes must reach the notes, got \(app.review?.spokenText ?? "nil")")
         app.teardown()
+    }
+
+    private static func count(_ samples: Range<Int>) -> [Float] { samples.map { 0.1 + Float($0) / 1_000_000 } }
+
+    static func checkSpeechAcrossLimit() async throws {
+        let rig = try VoiceRig(takes: [([], 1_000_000_000), ([], 60_000_000_000), ([], 120_000_000_000)])
+        defer { rig.finish() }
+        rig.maxTakeSeconds = 1
+        let app = rig.app(voice: true)
+        _ = app.attachVoiceFixture(try rig.session())
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        rig.microphone.holdOpen()
+        let spoken = count(0..<40_000)
+        var opening = 0
+        for start in stride(from: 0, to: spoken.count, by: 1_600) {
+            if rig.microphone.attempts > rig.microphone.opened { opening += 1 }
+            if opening == 2 { rig.microphone.releaseOpen() }
+            rig.microphone.speak(Array(spoken[start..<start + 1_600]))
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        app.handle(.voice)
+        try await VoiceCheck.waitUntil("every take is transcribed") { app.voice?.isPending == false }
+        let takes = app.voice?.takes ?? []
+        let kept = takes.flatMap(\.samples)
+        try VoiceCheck.expect(kept == spoken, "Speech across the limit must be kept whole, once and in order, kept \(kept.count) of \(spoken.count) samples")
+        try VoiceCheck.expect(takes.count == 3 && takes.allSatisfy { $0.samples.count <= 16_000 } && rig.script.received.count == 3
+                              && rig.microphone.opened == 1,
+                              "No upload may pass the limit and the microphone must stay open, got \(takes.map(\.samples.count)), opened \(rig.microphone.opened)")
+        app.teardown()
+    }
+
+    static func checkSplitTimes() async throws {
+        let rig = try VoiceRig(takes: [([], 10_000_000_000)], replies: (0..<4).map { .words([WordTiming(word: "word\($0)", start: 0.25, end: 0.5)]) })
+        defer { rig.finish() }
+        rig.maxTakeSeconds = 1
+        let app = rig.app(voice: true)
+        _ = app.attachVoiceFixture(try rig.session())
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        rig.microphone.speak(count(0..<24_000))
+        app.handle(.pause)
+        rig.microphone.speak([Float](repeating: 0.9, count: 32_000))
+        app.handle(.pause)
+        rig.microphone.speak(count(24_000..<64_000))
+        app.handle(.voice)
+        try await VoiceCheck.waitUntil("every take is transcribed") { app.voice?.isPending == false }
+        let takes = app.voice?.takes ?? []
+        try VoiceCheck.expect(takes.flatMap(\.samples) == count(0..<64_000) && takes.map(\.samples.count) == [16_000, 16_000, 16_000, 16_000],
+                              "A pause must not move a sample between takes, got \(takes.map(\.samples.count))")
+        let stretches = takes.flatMap(\.stretches)
+        try VoiceCheck.expect(stretches.map(\.start) == [10, 11, 13.5, 14, 15].map { UInt64($0 * 1_000_000_000) }
+                              && stretches.flatMap { Array($0.samples) } == count(0..<64_000),
+                              "The soundtrack must keep the pause and join the takes, got \(stretches.map(\.start))")
+        try VoiceCheck.expect(takes.map(\.timing.firstSample) == [10_000_000_000, nil, 14_000_000_000, 15_000_000_000],
+                              "Only a take with a pause inside may lose its time, got \(takes.map(\.timing.firstSample))")
+        let starts = takes.compactMap(\.result).map { take -> UInt64? in
+            if case let .timed(words) = take { return words.first?.start }
+            return nil
+        }
+        try VoiceCheck.expect(starts == [10_250_000_000, nil, 14_250_000_000, 15_250_000_000], "Words must keep their own times, got \(starts)")
+        app.teardown()
+    }
+
+    static func checkCutInPause() throws {
+        let limit = 300 * 16_000
+        let phrase = [Float](repeating: 0.2, count: 46_400) + [Float](repeating: 0.001, count: 1_600)
+        let samples = (0..<220).flatMap { _ in phrase }
+        let ranges = VoiceRecorder.split(samples.count, limit: limit) { VoiceRecorder.loudness(samples[$0]) }
+        try VoiceCheck.expect(ranges.first?.lowerBound == 0 && ranges.last?.upperBound == samples.count
+                              && zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound }
+                              && ranges.allSatisfy { $0.count <= limit && $0.count >= VoiceAudio.minimumUploadSamples },
+                              "The parts must cover every sample once inside the limit, got \(ranges)")
+        try VoiceCheck.expect(ranges.count == 3 && ranges.dropLast().allSatisfy { samples[$0.upperBound] == 0.001 },
+                              "A long take must be cut in the pause between words, got \(ranges)")
+        for extra in [1, 1_599, 1_600, 1_601] {
+            let parts = VoiceRecorder.split(limit + extra, limit: limit) { _ in 0 }
+            try VoiceCheck.expect(parts.count == 2 && parts[1].count >= VoiceAudio.minimumUploadSamples && parts[1].upperBound == limit + extra,
+                                  "The last part must be long enough to send, got \(parts) for \(extra) samples past the limit")
+        }
+    }
+
+    static func checkActionsAtLimit() async throws {
+        let actions: [(String, @MainActor (AnnotateApp) throws -> Void)] = [
+            ("Pause", { $0.handle(.pause) }),
+            ("Voice off", { $0.handle(.voice) }),
+            ("Return", { _ = $0.key(try VoiceCheck.enter()) }),
+            ("Quit", { _ = $0.decideQuit { _ in } }),
+        ]
+        for (name, act) in actions {
+            for spoken in [15_999, 16_000, 16_001] {
+                let rig = try VoiceRig(takes: [([], 1_000_000_000)], replies: [.text("Said."), .text("More.")])
+                defer { rig.finish() }
+                rig.maxTakeSeconds = 1
+                rig.quitChoice = .keep
+                let app = rig.app(voice: true)
+                _ = app.attachVoiceFixture(try rig.session())
+                try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+                let voice = try JourneyCheck.unwrap(app.voice)
+                let said = count(0..<spoken)
+                rig.microphone.speak(said)
+                try act(app)
+                rig.microphone.speak([Float](repeating: 0.9, count: 8_000))
+                if name == "Pause" { app.handle(.voice) }
+                try await VoiceCheck.waitUntil("\(name) at the limit settles") {
+                    !rig.microphone.isOpen && (!voice.isPending || !rig.archive.saved.isEmpty)
+                }
+                let kept = rig.archive.saved.first?.voice.flatMap(\.samples) ?? voice.takes.flatMap(\.samples)
+                try VoiceCheck.expect(kept == said, "\(name) \(spoken) samples into a 16,000-sample limit must keep exactly what was said before it, "
+                                      + "kept \(kept.count), \(kept.filter { $0 > 0.6 }.count) from after")
+                app.teardown()
+            }
+        }
     }
 }
 
