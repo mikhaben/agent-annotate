@@ -70,6 +70,10 @@ timeout 900 make fixture OUT=build/fixture
 
 `make check` compiles the app and runs isolated checks without signing. The checks use synthetic frames and uniquely named pasteboards. Voice, Settings, transformation, shortcut and journey checks use scripted audio, scripted transcription, scripted text replies, an in-memory key store, an in-memory History, a scripted paste target and a fake hot key registrar; they open no audio device, Keychain or network connection, paste into no app and register no global hot key. History checks write sessions under `build/` instead of Application Support and never use the Trash. `make fixture` writes an offscreen `dock.png`, synthetic `result.json`, and `settings-*.png`, `dock-*.png`, `overlay-*.png` and `viewer-*.png` renders of each Settings section, History state, recording dock state, the picker's overlay and the viewer in `OUT`.
 
+## Contributing
+
+Open a pull request to `main`, and run `make check` before you do. `make source-check` covers the source and doc rules alone, without Viky Engine.
+
 ## License
 
 Annotate is available under the [MIT license](LICENSE). The app and menu bar icons use [Lucide](https://lucide.dev) icons under the [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
