@@ -51,6 +51,7 @@ final class SceneShots {
 
     let budget: PixelBudget
     var thumbnailDrawn: (() -> Void)?
+    private(set) var drawnThumbnails = 0
     private var scenes: [UInt64: Scene] = [:]
 
     init(budget: PixelBudget = PixelBudget()) { self.budget = budget }
@@ -121,6 +122,7 @@ final class SceneShots {
         scene.drawing = nil
         scene.drawn = marks
         scene.shown = image
+        drawnThumbnails += 1
         thumbnailDrawn?()
     }
 

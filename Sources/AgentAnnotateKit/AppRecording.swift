@@ -42,6 +42,7 @@ extension AnnotateApp {
 
     func makeRecordingDock() -> RecordingDock {
         let dock = RecordingDock(video: video != nil) { [weak self] action in self?.handle(action) }
+        dock.offersVoice = voiceAvailable
         dock.setShortcuts(shortcuts)
         dock.resized = { [weak self, weak dock] in
             guard let self, let dock, self.dock.contentView === dock.view else { return }
@@ -91,7 +92,7 @@ extension AnnotateApp {
     }
 
     var dockState: DockState {
-        DockState(video: video != nil, videoSeconds: videoSeconds, voiceAvailable: voiceAvailable,
+        DockState(video: video != nil, videoSeconds: videoSeconds, voiceAvailable: recording?.offersVoice == true,
                   voice: voiceOn, level: voice?.level ?? 0, notice: dockNotice,
                   busy: pendingCopy != nil || landingJob != nil || keepingForQuit)
     }

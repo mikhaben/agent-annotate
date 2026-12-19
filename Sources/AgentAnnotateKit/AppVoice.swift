@@ -2,7 +2,7 @@ import AppKit
 
 extension AnnotateApp {
     var voiceOn: Bool {
-        guard wantsVoice, voiceAvailable, let voice else { return false }
+        guard wantsVoice, let voice else { return false }
         return !voice.disabled && voice.inputFailure == nil
     }
 

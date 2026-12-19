@@ -86,17 +86,17 @@ final class InkSheet {
             let height = Int((size.height * scale).rounded(.up))
             guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
                   let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4,
-                                                       .pixelFormat: kCVPixelFormatType_32BGRA]),
-                  let context = CGContext(data: surface.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                                       .pixelFormat: kCVPixelFormatType_32BGRA]) else { return nil }
+            surface.lock(options: [], seed: nil)
+            defer { surface.unlock(options: [], seed: nil) }
+            guard let context = CGContext(data: surface.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                           bytesPerRow: surface.bytesPerRow, space: space,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                                               | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
             IOSurfaceSetValue(surface, kIOSurfaceColorSpace, CGColorSpace.sRGB)
-            surface.lock(options: [], seed: nil)
             context.clear(CGRect(x: 0, y: 0, width: width, height: height))
             context.scaleBy(x: scale, y: scale)
             InkDrawing.draw(marks, in: context)
-            surface.unlock(options: [], seed: nil)
             self.surface = surface
             self.context = context
         }

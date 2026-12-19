@@ -233,12 +233,16 @@ struct ScriptedTranscriber: STTEngine {
 final class MemoryKeys: KeyStore {
     var stored: [Provider: String] = [:]
     var refusesRemoval = false
+    private(set) var reads = 0
     var key: String? {
         get { stored[.openai] }
         set { stored[.openai] = newValue }
     }
     init(_ key: String?) { stored[.openai] = key }
-    func read(_ provider: Provider) throws -> String? { stored[provider] }
+    func read(_ provider: Provider) throws -> String? {
+        reads += 1
+        return stored[provider]
+    }
     func save(_ key: String, for provider: Provider) throws { stored[provider] = key }
     func remove(_ provider: Provider) throws {
         if refusesRemoval { throw KeychainIssue(status: errSecInteractionNotAllowed, provider: provider) }

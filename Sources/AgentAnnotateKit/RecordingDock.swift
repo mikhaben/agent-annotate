@@ -206,6 +206,7 @@ final class RecordingDock {
         finish.toolTip = tip(.copy, "Finish")
     }
 
+    var offersVoice = false
     private var shownRevision: Int?
     private var voiceTips = (on: "Turn voice on", off: "Turn voice off")
 
@@ -223,8 +224,8 @@ final class RecordingDock {
         add.isEnabled = !state.busy && session.canEndScreenshot
         undo.isEnabled = free && (session.marks.canUndo || session.savingMark)
         redo.isEnabled = free && session.marks.canRedo
-        if shownRevision != session.marks.revision {
-            shownRevision = session.marks.revision
+        if shownRevision != session.stackRevision {
+            shownRevision = session.stackRevision
             captures.count = session.screenshotCount
             captures.thumbnails = session.recentThumbnails(2, height: 25)
         }

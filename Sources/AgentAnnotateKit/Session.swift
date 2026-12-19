@@ -327,6 +327,8 @@ final class CaptureSession {
         return cleared
     }
 
+    var stackRevision: Int { marks.revision + shots.drawnThumbnails }
+
     func recentThumbnails(_ count: Int, height: CGFloat) -> [NSImage] {
         sceneMarks.suffix(count).reversed().compactMap { shots.thumbnail($0.scene, $0.marks, height: height) }
     }

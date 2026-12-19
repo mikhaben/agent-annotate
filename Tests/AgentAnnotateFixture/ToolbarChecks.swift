@@ -20,6 +20,7 @@ enum ToolbarCheck {
         ("a visit to the app", visitEndsScreenshot), ("New screenshot", newScreenshot), ("New screenshot while saving", endsWhileSaving),
         ("undo across screenshots", undoAcrossScreenshots), ("old marks stay out", oldMarksStayOut),
         ("saving keeps the stroke", savingKeepsStroke), ("layers match the export", layersMatch), ("drag", dragIsLocal),
+        ("the captures stack", stackShowsTheNewestMark),
     ]
 
     static func steady(_ rig: VoiceRig, size: CGFloat = 400, at origin: CGPoint = .zero) throws -> CaptureSession {
@@ -45,6 +46,20 @@ enum ToolbarCheck {
         app.overlay = overlay
         app.updateSession()
         return (app, session, dock, overlay)
+    }
+
+    static func stackShowsTheNewestMark() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig)
+        for y in [100.0, 300.0] {
+            await line(session, y: y)
+            try await VoiceCheck.waitUntil("the stack shows the mark at \(y)") {
+                guard let shown = dock.captures.thumbnails.first?.tiffRepresentation else { return false }
+                return !session.shots.isDrawing && shown == session.recentThumbnails(1, height: 25).first?.tiffRepresentation
+            }
+        }
+        app.teardown()
     }
 
     static func stroke(_ session: CaptureSession, _ points: [CGPoint]) async {

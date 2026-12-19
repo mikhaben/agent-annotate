@@ -9,6 +9,7 @@ extension ToolbarCheck {
         ("voice joins a recording", voiceJoins), ("voice gaps", voiceGaps), ("quick toggling", quickToggling),
         ("voice while paused", voiceWhilePaused), ("denied microphone", deniedMicrophone), ("refused key", refusedKey),
         ("voice before Finish", voiceBeforeFinish), ("remembered voice", rememberedVoice), ("no key", noKey),
+        ("keys while drawing", keysStayUnread),
     ]
 
     static func voiceJoins() async throws {
@@ -183,6 +184,25 @@ extension ToolbarCheck {
         app.handle(.voice)
         try VoiceCheck.expect(dock.voice.isHidden && rig.accessRequests == 0 && !app.key(try ShortcutCheck.event(kVK_ANSI_M, "m")),
                               "Without a key voice must have no control and M must do nothing")
+        app.teardown()
+    }
+
+    static func keysStayUnread() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig, voice: true)
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        let reads = rig.keys.reads
+        await line(session, y: 100)
+        app.updateSession()
+        try VoiceCheck.expect(rig.keys.reads == reads && dock.voice.selected,
+                              "Drawing must not read the Keychain, read it \(rig.keys.reads - reads) times")
+        app.keys.remove(.openai)
+        try VoiceCheck.expect(dock.voice.isHidden && !app.wantsVoice, "Removing the last key while recording must take Voice off the toolbar")
+        app.keys.drafts[.openai] = fixtureKey
+        app.keys.submit(.openai)
+        await app.keys.verifications[.openai]?.value
+        try VoiceCheck.expect(!dock.voice.isHidden && !dock.voice.selected, "Saving a key while recording must bring Voice back, off")
         app.teardown()
     }
 }

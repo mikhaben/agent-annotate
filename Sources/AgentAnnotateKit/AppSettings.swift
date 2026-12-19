@@ -74,12 +74,15 @@ extension AnnotateApp {
         }
         voice?.credentialChanged()
         transformer.keyChanged()
-        if keys.saved.isEmpty {
+        let available = voiceAvailable
+        recording?.offersVoice = available
+        if !available {
             setVoice(false)
         } else if pendingVoice {
             pendingVoice = false
             setVoice(true)
         }
+        updateSession()
         settings?.refresh()
     }
 
