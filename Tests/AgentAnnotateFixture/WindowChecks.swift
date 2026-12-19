@@ -71,6 +71,12 @@ extension AnnotateApp {
             try JourneyCheck.unwrap(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                                            context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         }
+        let dimmed = TileButton("Dimmed") {}
+        dimmed.alphaValue = 0.6
+        dimmed.mouseDown(with: try event(.leftMouseDown, .zero))
+        try VoiceCheck.expect(dimmed.alphaValue < 0.6, "A dimmed button must look pressed too")
+        dimmed.mouseUp(with: try event(.leftMouseUp, CGPoint(x: -50, y: -50)))
+        try VoiceCheck.expect(abs(dimmed.alphaValue - 0.6) < 0.001, "A dimmed button must stay dimmed after a press")
         var presses = 0
         let tile = TileButton("Tile") { presses += 1 }
         let dock = DockButton("Dock") { presses += 1 }
@@ -100,6 +106,21 @@ extension AnnotateApp {
             try VoiceCheck.expect(!(tile.hovering || dock.hover), "A button scrolled away from the pointer must not stay lit")
             control.removeFromSuperview()
         }
+    }
+
+    static func checkHide() throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        let (app, session, _, _) = try ToolbarCheck.recording(rig)
+        let items = makeMainMenu().items[0].submenu?.items.filter { $0.keyEquivalent == "h" } ?? []
+        func hides() -> [Bool] { items.map(app.validateMenuItem) }
+        try VoiceCheck.expect(session.phase == .recording && hides() == [false, false], "⌘H must not hide the toolbar of a running recording")
+        app.showSettings()
+        try VoiceCheck.expect(session.phase == .paused && hides() == [true, true], "⌘H must work in Settings, which has a Dock icon to come back from")
+        app.togglePause()
+        try VoiceCheck.expect(session.phase == .recording && hides() == [false, false], "Resuming with Settings open must guard the toolbar again")
+        app.settings?.window.close()
+        app.teardown()
     }
 
     static func checkSettingsPanel() async throws {

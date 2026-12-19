@@ -27,7 +27,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - [VoiceMeter](../../Sources/AgentAnnotateKit/VoiceMeter.swift#L58): the bars, their range and motion, drawn as layers on the display's own clock, which stops when they rest. The engine sends one level per microphone packet, about 12 a second.
 - [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L17): turns an engine failure into the message and action the toolbar shows.
 - [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
-- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L67) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
+- [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L76) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L56): the toolbar button, the microphone prompt and the notices that leave Voice off.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
 - [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L146): the failed-take notice and its actions.

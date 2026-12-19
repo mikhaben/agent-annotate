@@ -1,11 +1,20 @@
 import AppKit
 
-extension AnnotateApp {
+extension AnnotateApp: NSMenuItemValidation {
+    public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard [#selector(hideAnnotate), #selector(hideOthers)].contains(item.action) else { return true }
+        return settings != nil && session?.phase != .recording
+    }
+
     var openShortcutLabel: String? { liveHotKeys.contains(.open) ? shortcuts.combo(.open)?.label : nil }
 
     @objc func openSettings() { showSettings() }
 
     @objc func openHistory() { showHistory() }
+
+    @objc func hideAnnotate() { NSApp.hide(nil) }
+
+    @objc func hideOthers() { NSApp.hideOtherApplications(nil) }
 
     func showSettings(_ section: SettingsSection? = nil) {
         if session?.phase == .recording { togglePause() }
@@ -137,8 +146,8 @@ extension AnnotateApp {
         let app = NSMenu(title: "Annotate")
         app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Annotate", action: #selector(NSApplication.hide), keyEquivalent: "h")
-        app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Annotate", action: #selector(hideAnnotate), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Others", action: #selector(hideOthers), keyEquivalent: "h")
             .keyEquivalentModifierMask = [.command, .option]
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: "")
         app.addItem(.separator())

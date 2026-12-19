@@ -4,7 +4,7 @@ import os
 enum Pointer {
     static let options: NSTrackingArea.Options = [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways]
 
-    static func isOver(_ view: NSView) -> Bool {
+    @MainActor static func isOver(_ view: NSView) -> Bool {
         guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { return false }
         return view.visibleRect.contains(view.convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
@@ -28,8 +28,13 @@ enum Pointer {
 final class Press {
     private unowned let view: NSView
     private var holds = false
+    private var rest: CGFloat = 1
     private(set) var down = false {
-        didSet { if down != oldValue { view.alphaValue = down ? 0.7 : 1 } }
+        didSet {
+            guard down != oldValue else { return }
+            if down { rest = view.alphaValue }
+            view.alphaValue = down ? rest * 0.7 : rest
+        }
     }
 
     init(_ view: NSView) { self.view = view }
