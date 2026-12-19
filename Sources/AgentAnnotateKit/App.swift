@@ -216,13 +216,17 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
             }
             return true
         }
+        if askingDiscard, bare, code == UInt16(kVK_Return) {
+            if !event.isARepeat { teardown() }
+            return true
+        }
         guard let command = shortcuts.command(for: event) else { return false }
         switch command {
         case .disarm:
             if !event.isARepeat { cancelRequested() }
         case .copy:
             if !event.isARepeat {
-                if askingDiscard { askingDiscard = false; updateSession() } else { finish() }
+                if askingDiscard { keepSession() } else { finish() }
             }
         case .pause:
             if !event.isARepeat { handle(.pause) }
@@ -274,6 +278,12 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
 
     func reviewKey(_ event: NSEvent, bare: Bool) -> Bool {
         let editing = (dock.firstResponder as? NSTextView)?.isEditable == true
+        if let review, review.askingDiscard, bare, !editing, [kVK_Escape, kVK_Return].contains(Int(KeyCombo.code(event))) {
+            if !event.isARepeat {
+                if event.keyCode == UInt16(kVK_Escape) { review.keepWork() } else { review.confirmDiscard() }
+            }
+            return true
+        }
         if bare, event.keyCode == UInt16(kVK_Escape) {
             if editing { return false }
             if !event.isARepeat { closeReview() }

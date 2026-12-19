@@ -446,9 +446,7 @@ extension AnnotateApp {
                    "5 · Escape during a stroke must only drop the stroke")
         try expect(app.key(event) && app.askingDiscard && session.phase == .recording,
                    "5 · Escape with captured work must ask before discarding")
-        try expect(app.key(try enter()) && !app.askingDiscard && app.landing == nil && app.landingJob == nil,
-                   "5 · Return while asking must keep the session, not finish it")
-        try expect(app.key(event) && app.askingDiscard && app.key(event) && !app.askingDiscard && app.session === session,
+        try expect(app.key(event) && !app.askingDiscard && app.key(event) && app.askingDiscard && app.key(event) && !app.askingDiscard && app.session === session,
                    "5 · A second Escape must keep the session")
         let (tool, marks) = (session.tool, session.marksOnScreen)
         for label in ["Arrow", "Clear marks on this screen", "Pause"] {
@@ -475,10 +473,26 @@ extension AnnotateApp {
         try expect(app.key(try escape(repeating: true)) && session.phase == .review, "5 · Repeated Escape changed review")
         try expect(app.key(event) && session.phase == .recording && session.marks.count == 1
                    && session.text == "Keep these instructions.", "5 · Escape from review did not resume with work intact")
+        await app.openReview()
+        guard let reopened = app.review else { throw AppRegressionFailure.check("5 · Review did not open again") }
+        app.discardFromReview()
+        try expect(reopened.askingDiscard && app.key(event) && !reopened.askingDiscard && session.phase == .review,
+                   "5 · Escape must answer review's question with Keep and stay in review")
         _ = app.key(event)
-        try button("Discard", in: recording.view).performClick(nil)
-        try expect(session.phase == .closed && session.export.isEmpty && app.session == nil,
-                   "Explicit Discard clears the session")
+        try expect(session.phase == .recording && app.key(event) && app.askingDiscard && app.key(try enter()),
+                   "5 · Return must answer the question")
+        try expect(session.phase == .closed && session.export.isEmpty && app.session == nil && app.landing == nil && app.landingJob == nil,
+                   "5 · Escape then Return must discard the session, not finish it")
+        let second = try await sampleSession()
+        _ = app.attachFixture(second)
+        await app.openReview()
+        app.discardFromReview()
+        let typing = allSubviews(of: app.review?.view ?? NSView()).compactMap { $0 as? NSTextView }.first(where: \.isEditable)
+        try expect(app.dock.makeFirstResponder(typing) && !app.key(try enter()) && second.phase == .review,
+                   "5 · Return in the instructions must type a line, not discard")
+        _ = app.dock.makeFirstResponder(nil)
+        try expect(app.review?.askingDiscard == true && app.key(try enter()) && second.phase == .closed && app.session == nil && app.landing == nil,
+                   "5 · Return must discard from review too, not copy")
     }
 
     private static func checkEarlierScene() async throws {

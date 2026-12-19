@@ -404,14 +404,14 @@ final class ReviewDock: NSObject, NSTextViewDelegate {
         view.window?.makeFirstResponder(keep)
     }
 
-    @objc private func keepWork() {
+    @objc func keepWork() {
         confirmed = nil
         asking.isHidden = true
         actions.isHidden = false
         view.window?.contentView?.needsLayout = true
     }
 
-    @objc private func confirmDiscard() {
+    @objc func confirmDiscard() {
         let confirmed = confirmed
         self.confirmed = nil
         confirmed?()
