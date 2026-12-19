@@ -36,7 +36,7 @@ A user picks what to capture, then draws pen strokes, arrows, rectangles and num
 - [SceneShots](../../Sources/AgentAnnotateKit/SceneShots.swift#L29): the PNG, the marked export image and the small toolbar image of each screenshot, made off the main actor and reused until its marks or its picture change. A mark that lands replaces the picture as a whole, so work on an older one cannot come back. [PixelBudget](../../Sources/AgentAnnotateKit/PixelBudget.swift#L4) bounds the decoded screenshots a session holds at once.
 - [dockNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L132), [targetLost](../../Sources/AgentAnnotateKit/AppRecording.swift#L409) and [screensChanged](../../Sources/AgentAnnotateKit/AppRecording.swift#L451): the notice above the toolbar, a closed window and a display change.
 - [decideQuit](../../Sources/AgentAnnotateKit/AppFinish.swift#L574): quitting while recording or while History saves.
-- [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L132): the on-screen window list, ScreenCaptureKit lookup and screenshots, excluding Annotate's own windows.
+- [NativeCapture](../../Sources/AgentAnnotateKit/Capture.swift#L132): the on-screen window list, ScreenCaptureKit lookup and screenshots. Settings is offered and captured like any other window; the picker, the bars, the viewer and the drawing panel sit above the normal window level and are left out.
 - [History](../../src/lib.rs#L130) in the Rust core: marks per scene with undo, redo and trail erase, reached from Swift through [Marks](../../Sources/AgentAnnotateKit/Marks.swift#L51).
 
 ## How to prove it

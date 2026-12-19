@@ -133,14 +133,7 @@ struct NativeCapture {
     func windowChoices() -> [WindowChoice] {
         let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                   kCGNullWindowID) as? [[String: Any]] ?? []
-        return onScreen.compactMap { entry in
-            guard let choice = WindowChoice(entry), !isAnnotate(choice) else { return nil }
-            return choice
-        }
-    }
-
-    private func isAnnotate(_ window: WindowChoice) -> Bool {
-        window.owner == getpid() || (window.bundle != nil && window.bundle == Bundle.main.bundleIdentifier)
+        return onScreen.compactMap(WindowChoice.init)
     }
 
     func bounds(_ target: CaptureTarget) async throws -> CGRect {
@@ -197,8 +190,8 @@ struct NativeCapture {
                   let screen = DisplayArea.available.first(where: { $0.id == id })
             else { throw CaptureIssue.targetLost }
             let ownApps = catalog.applications.filter(isAnnotate)
-            let shown = catalog.windows.filter { $0.windowID == overlay }
-            let ownWindows = catalog.windows.filter { ($0.owningApplication.map(isAnnotate) ?? false) && $0.windowID != overlay }
+            let ownWindows = catalog.windows.filter { $0.owningApplication.map(isAnnotate) ?? false }
+            let shown = ownWindows.filter { $0.windowID == overlay || $0.windowLayer == NSWindow.Level.normal.rawValue }
             if ownApps.contains(where: { $0.processID == getpid() }) {
                 filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: shown)
             } else {
@@ -208,13 +201,13 @@ struct NativeCapture {
                 guard visibleIds.isSubset(of: Set(ownWindows.map(\.windowID))) else {
                     throw CaptureIssue.ownWindows
                 }
-                filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+                filter = SCContentFilter(display: display, excludingWindows: ownWindows.filter { !shown.contains($0) })
             }
             geometry = try .display(frame: screen.frame, region: region, scale: CGFloat(filter.pointPixelScale))
         case let .window(id, owner):
             guard let window = catalog.windows.first(where: {
                 $0.windowID == id && $0.isOnScreen && $0.owningApplication?.processID == owner
-            }), let app = window.owningApplication, !isAnnotate(app) else { throw CaptureIssue.targetLost }
+            }) else { throw CaptureIssue.targetLost }
             let frame = Self.appKitFrame(window.frame)
             if overlay != nil {
                 guard let part = CaptureGeometry.part(of: frame, on: DisplayArea.available),

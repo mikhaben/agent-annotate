@@ -73,6 +73,8 @@ extension AnnotateApp {
                               "Settings must take the keyboard in the Space the user is in, also over a full-screen app")
         try VoiceCheck.expect(!window.hidesOnDeactivate && !window.isFloatingPanel && window.level == .normal,
                               "Settings must stay when another app is clicked, and must not float above it")
+        try VoiceCheck.expect(window.level == .normal && window.sharingType != .none,
+                              "Settings must be an ordinary shareable window, or the picker can't offer it and screenshots leave it out")
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton].map { window.standardWindowButton($0) }
         try VoiceCheck.expect(window.styleMask.isSuperset(of: [.closable, .miniaturizable]) && buttons.allSatisfy { $0?.isHidden == false },
                               "Settings must offer Close and Minimise")

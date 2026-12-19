@@ -119,6 +119,14 @@ extension AnnotateApp {
         try HistoryCheck.expect(copied.text == first.manifest?.copiedText
                                 && copied.images == first.manifest?.screenshots.indices.compactMap { keeper.store.image(first, $0) },
                                 "Copy on a row must copy the stored result exactly, text then PNGs")
+        try SettingsCheck.press("Delete session from \(time)", in: view)
+        try HistoryCheck.expect(page.rows.count == 3 && page.detail == nil && !page.sessions.contains { $0.id == first.id }
+                                && app.settings?.toast.actionTitle == "Undo",
+                                "Delete on a row must remove that session, stay on the list and offer Undo")
+        app.settings?.toast.runUndo()
+        try HistoryUI.key(page, kVK_UpArrow, "")
+        view = try HistoryUI.view(app)
+        try HistoryCheck.expect(page.sessions.first?.id == first.id && page.rows.count == 4, "Undo must bring the row back")
         try HistoryUI.key(page, kVK_DownArrow, "")
         try HistoryCheck.expect(page.selected == page.sessions[1].id && page.rows[1].selected, "↓ must select the older session")
         try HistoryUI.key(page, kVK_Return, "\r")

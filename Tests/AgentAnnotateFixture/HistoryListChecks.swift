@@ -78,10 +78,11 @@ extension AnnotateApp {
 
     private static func checkFocusedRowStays(_ app: AnnotateApp, _ page: HistoryPage, _ scroll: NSScrollView) throws {
         scroll.contentView.scroll(to: .zero)
-        guard let window = app.settings?.window, let row = page.rows.first else { throw VoiceFailure(message: "No first row") }
-        try HistoryCheck.expect(window.makeFirstResponder(row.trailing), "The copy button must take the keyboard")
+        guard let window = app.settings?.window, let row = page.rows.first,
+              let copy = VoiceCheck.subviews(of: row).compactMap({ $0 as? TileButton }).first else { throw VoiceFailure(message: "No first row") }
+        try HistoryCheck.expect(window.makeFirstResponder(copy), "The copy button must take the keyboard")
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 2_000))
-        try HistoryCheck.expect(row.superview != nil && window.firstResponder === row.trailing,
+        try HistoryCheck.expect(row.superview != nil && window.firstResponder === copy,
                                 "Scrolling must not take the keyboard away from a focused row")
         window.makeFirstResponder(page.content)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 2_100))

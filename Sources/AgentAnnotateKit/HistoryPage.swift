@@ -83,12 +83,10 @@ final class SessionRowView: HoverControl {
     let session: StoredSession
     var selected = false { didSet { needsDisplay = true; setAccessibilityValue(selected ? 1 : 0) } }
     let thumb = ThumbView(width: 96, height: 60)
-    let trailing: TileButton
 
     @MainActor
-    init(_ session: StoredSession, time: String, trailing: TileButton, open: @escaping () -> Void) {
+    init(_ session: StoredSession, time: String, actions: [TileButton], open: @escaping () -> Void) {
         self.session = session
-        self.trailing = trailing
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier("session " + session.id)
         setAccessibilityRole(.button)
@@ -103,7 +101,7 @@ final class SessionRowView: HoverControl {
         let labels = stack([title, contents], axis: .vertical, spacing: 3)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = stack([thumb, labels, spacer, clock, trailing], spacing: 14)
+        let row = stack([thumb, labels, spacer, clock, stack(actions, spacing: 4)], spacing: 14)
         pin(row, inside: self, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 12))
         setAccessibilityLabel(Self.label(session))
     }
@@ -250,16 +248,14 @@ final class HistoryPage: SettingsPage {
 
     private func row(_ session: StoredSession) -> SessionRowView {
         let time = Self.time(session.date)
-        let trailing: TileButton
-        if session.manifest == nil {
-            trailing = TileButton("Delete session from \(time)", glyph: .trash, style: .danger) { [weak self] in
-                self?.delete(session.id, reopen: false)
-            }
-        } else {
-            trailing = CopyButton.make("Copy session from \(time)") { [weak app] in app?.copyStored(session) == true }
-            trailing.isHidden = session.manifest?.canCopy != true
+        var actions: [TileButton] = []
+        if session.manifest?.canCopy == true {
+            actions.append(CopyButton.make("Copy session from \(time)") { [weak app] in app?.copyStored(session) == true })
         }
-        let row = SessionRowView(session, time: time, trailing: trailing) { [weak self] in self?.choose(session) }
+        actions.append(TileButton("Delete session from \(time)", glyph: .trash, style: .danger) { [weak self] in
+            self?.delete(session.id, reopen: false)
+        })
+        let row = SessionRowView(session, time: time, actions: actions) { [weak self] in self?.choose(session) }
         if let store = keeper?.store, session.screenshot(0) != nil { row.thumb.show(0, of: session, from: store, maxPixels: 240) }
         return row
     }
