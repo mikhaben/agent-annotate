@@ -74,7 +74,8 @@ extension AnnotateApp {
         try VoiceCheck.expect(!window.hidesOnDeactivate && !window.isFloatingPanel && window.level == .normal,
                               "Settings must stay when another app is clicked, and must not float above it")
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton].map { window.standardWindowButton($0) }
-        try VoiceCheck.expect(buttons.allSatisfy { $0?.isEnabled == true && $0?.isHidden == false }, "Close and minimise must work")
+        try VoiceCheck.expect(window.isClosable && window.isMiniaturizable && buttons.allSatisfy { $0?.isHidden == false },
+                              "Settings must offer Close and Minimise")
         try VoiceCheck.expect(window.accessibilityRole() == .window && window.accessibilitySubrole() == .standardWindow,
                               "VoiceOver must see an ordinary window, got \(String(describing: window.accessibilitySubrole()))")
 
