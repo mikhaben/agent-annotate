@@ -5,7 +5,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 ## Sub-features
 
 - `choice` picks the voice provider, from those with a saved key, and its model in **Settings → General**; keys themselves live in [Settings](settings.md). Without a choice the first saved voice key sets it, and nothing but the user changes it after that.
-- `take` records one take from start or resume until review, finish or close; Pause gates audio at the click. A take longer than 300 seconds ends and a new one starts without a notice, so each upload stays under the provider limits.
+- `take` records one take from start or resume until review, finish or close; Pause gates audio at the click. The microphone stays open however long the user talks. When the take ends, audio longer than 300 seconds is split into takes of at most that, so each upload stays under the provider limits. The cut falls in the quietest tenth of a second of the last ten seconds, and each part keeps its own time.
 - `switch` is the `Voice` button in the recording toolbar, shown only when a provider key is saved. Turning it off ends the take and sends it for transcription; turning it on starts another. While off it shows a red crossed microphone, and while on but not hearing anything a gray one. While paused, turning it on takes effect at Resume. The choice is remembered for the next session. A missing key, a refused key, a denied microphone or a failed input leaves Voice off with a notice and never ends the capture; the first use brings up the macOS prompt with Annotate's windows out of its way.
 - `level` shows the microphone level in the `Voice` button as five bars in the accent color, only while sound arrives. They rise fast, fall softly and rest in a steady room, whose noise sets the bottom of the range. The gray microphone takes their place while the microphone opens, while paused, while finishing, and once it has delivered nothing or exact silence, as a muted one does, for a second. With Reduce Motion the bars hold still and brighten instead.
 - `transcribe` sends each take's audio with the key saved at that moment. Transcribe again, or Retry in review, resends a failed take.
@@ -22,9 +22,9 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 
 ## Where it lives
 
-- [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L79): the one serial driver that starts, gates, stops and collects takes and runs transcription.
+- [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L80): the one serial driver that starts, gates, stops and collects takes and runs transcription.
 - [VoiceMeter](../../Sources/AgentAnnotateKit/VoiceMeter.swift#L58): the bars, their range and motion, drawn as layers on the display's own clock, which stops when they rest. The engine sends one level per microphone packet, about 12 a second.
-- [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L16): turns an engine failure into the message and action the toolbar shows.
+- [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L17): turns an engine failure into the message and action the toolbar shows.
 - [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
 - [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L65) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L56): the toolbar button, the microphone prompt and the notices that leave Voice off.
@@ -36,10 +36,10 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 
 Preconditions: `make check` builds against the Viky Engine checkout. The voice rig in [VoiceRig.swift](../../Tests/AgentAnnotateFixture/VoiceRig.swift) feeds scripted packets through a real engine lease, with scripted transcription and an in-memory key store.
 
-- **Notes and pause.** `--voice` runs the named cases in [checkVoice](../../Tests/AgentAnnotateFixture/VoiceRegression.swift#L6). Speech injected right after Pause or after Return must not reach a take; resumed speech must. History must receive each take's audio, transcript, timing and screenshot.
+- **Notes and pause.** `--voice` runs the named cases in [checkVoice](../../Tests/AgentAnnotateFixture/VoiceRegression.swift#L6). Speech injected right after Pause or after Return must not reach a take; resumed speech must. Speech across the 300-second limit must be kept whole, once and in order, with the microphone opened once, and Pause, Voice off, Return and Quit at the limit must let nothing in after the click. History must receive each take's audio, transcript, timing and screenshot.
 - **Switching.** `--toolbar` joins a recording late, leaves gaps between takes and requires the words, the soundtrack and History to keep their own times, toggles quickly, switches while paused and right before Finish, denies the microphone, refuses the key, and rebuilds the app on the same defaults to find Voice as it was left.
 - **Level.** `--toolbar` steps the bars through a loud sound, its end and levels that stop coming, holds them at rest in steady rooms, requires a level from every packet, and requires the gray microphone before the first sound, while paused, after a switch, and for a microphone that stops or is muted. It also covers Reduce Motion, the accent color and the stopped clock.
-- **Failures.** `--voice` covers capture failure, a failed take with Transcribe again and Copy without voice, the silent take split, voice-only Finish, Cancel with a failed take including while a finish waits, blank results, and short or quiet takes.
+- **Failures.** `--voice` covers capture failure, a failed take with Transcribe again and Copy without voice, a take over the limit, voice-only Finish, Cancel with a failed take including while a finish waits, blank results, and short or quiet takes.
 - **Provider replies.** `--journey` classifies 401, 402, 429 with and without a wait, a timeout and a lost network; finishes into out of credit and a rate limit; and follows a refused key to `Refused · 401`, Replace and the picker notice. It also checks the microphone level reaches the toolbar.
 - **Keys.** `--voice` covers a key change mid-request, a removed key failing the take while another provider has a key, Retry after adding a key, Remove beating an in-flight verification, and the shipping transcriber uploading WAV through an injected transport.
 - **Soundtrack.** `--journey` checks that takes line up with the clips; see [video](video.md).
@@ -53,7 +53,9 @@ Automated: `make check`.
 
 - A take whose chosen provider has no key fails and keeps its audio for Retry. It never goes to another provider with a saved key.
 - Audio after the user's click must never reach a take. Any new action that ends or pauses recording closes the gate synchronously in its click handler, before any await, the way `holdVoice` does.
-- Pause inside the instant a take hits its 300-second limit can still admit audio the microphone already delivered. The engine refuses the gate once its timer has asked to stop.
-- A take that ended while paused has no timing, so History gets no screenshot index for it and its words form one untimed line.
+- The engine holds one capture at a time and closes the microphone before it can open again, so ending a take while the user talks loses speech. Split collected audio instead; the engine's own take limit stays off.
+- The parts of a long take are all transcribed once it ends, so Finish waits for them together.
+- A device change that drops audio moves everything said after it in the same take earlier by that gap.
+- A take with a pause inside has no timing, so History gets no screenshot index for it and its words form one untimed line.
 - OpenAI transcripts carry no per-word times through Viky Engine today, so every real OpenAI take is one untimed line. Timed placement is reachable only through the fixture and the Rust tests.
 - The `--voice` mode prints one line only when every case passes; a failure lists each failing case by name.
