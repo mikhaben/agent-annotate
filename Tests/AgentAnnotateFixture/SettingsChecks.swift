@@ -56,6 +56,7 @@ extension AnnotateApp {
         try checkGeneralAndLinks()
         try checkEditMenu()
         try checkStatusMenuPlace()
+        try checkPointer()
         try await checkSettingsPanel()
         try checkDockAccent()
         try await checkProviderKeys()

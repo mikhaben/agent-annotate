@@ -151,6 +151,7 @@ final class TransformationRow: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways],
                                        owner: self))
         super.updateTrackingAreas()
+        if !Pointer.isOver(self) { actions.alphaValue = 0.6 }
     }
 
     override func mouseEntered(with event: NSEvent) { actions.alphaValue = 1 }

@@ -21,7 +21,7 @@ A user keeps an ordered list of instructions, such as "Fix grammar" or "Translat
 - [Transformation](../../Sources/AgentAnnotateKit/Transformations.swift#L3): the stored step. [TextClient](../../Sources/AgentAnnotateKit/Transformations.swift#L36): the request body per provider, output budget, timeout and reply parsing.
 - [NoteTransformer](../../Sources/AgentAnnotateKit/Transformations.swift#L245): runs the chain per line, caches results, retries, and cancels on a key change.
 - [AnnotateApp.transformNotes](../../Sources/AgentAnnotateKit/AppTransform.swift#L66): where copy and review wait for the run and open review on failure.
-- [TransformationsPage](../../Sources/AgentAnnotateKit/TransformationsPage.swift#L161) and [InstructionDialog](../../Sources/AgentAnnotateKit/TransformationsPage.swift#L289): the Settings list and the add and edit dialog.
+- [TransformationsPage](../../Sources/AgentAnnotateKit/TransformationsPage.swift#L162) and [InstructionDialog](../../Sources/AgentAnnotateKit/TransformationsPage.swift#L290): the Settings list and the add and edit dialog.
 - The live transport is `sendText` in [AppEnvironment](../../Sources/AgentAnnotateKit/Environment.swift#L38), an ephemeral URLSession with one attempt and no streaming.
 
 ## How to prove it

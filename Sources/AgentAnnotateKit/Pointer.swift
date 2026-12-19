@@ -4,6 +4,11 @@ import os
 enum Pointer {
     static let options: NSTrackingArea.Options = [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways]
 
+    static func isOver(_ view: NSView) -> Bool {
+        guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { return false }
+        return view.visibleRect.contains(view.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
     static func followInBackground() {
         typealias Connection = @convention(c) () -> Int32
         typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
@@ -17,4 +22,32 @@ enum Pointer {
         let status = unsafeBitCast(set, to: SetProperty.self)(id, id, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
         if status != 0 { log.error("macOS refused the background pointer setting with status \(status)") }
     }
+}
+
+@MainActor
+final class Press {
+    private unowned let view: NSView
+    private var holds = false
+    private(set) var down = false {
+        didSet { if down != oldValue { view.alphaValue = down ? 0.7 : 1 } }
+    }
+
+    init(_ view: NSView) { self.view = view }
+
+    func begin() {
+        holds = true
+        down = true
+    }
+
+    func move(_ event: NSEvent) { if holds { down = isInside(event) } }
+
+    func ends(_ event: NSEvent) -> Bool {
+        defer {
+            holds = false
+            down = false
+        }
+        return holds && isInside(event)
+    }
+
+    private func isInside(_ event: NSEvent) -> Bool { view.bounds.contains(view.convert(event.locationInWindow, from: nil)) }
 }

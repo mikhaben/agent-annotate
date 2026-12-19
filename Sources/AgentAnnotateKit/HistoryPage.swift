@@ -368,9 +368,6 @@ final class HistoryPage: SettingsPage {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard detail == nil, let selected else { return false }
             open(selected)
-        case kVK_Escape:
-            guard detail != nil else { return false }
-            backToList()
         default: return false
         }
         return true

@@ -100,7 +100,15 @@ class Surface: NSView {
 }
 
 class HoverControl: NSControl {
-    private(set) var hovering = false
+    private(set) var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            needsDisplay = true
+            Motion.crossfade(self)
+            hoverChanged()
+        }
+    }
+    private lazy var holding = Press(self)
     var onPress: (() -> Void)?
     var refusesFocus = false
 
@@ -125,15 +133,28 @@ class HoverControl: NSControl {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways],
                                        owner: self))
         super.updateTrackingAreas()
+        if hovering, !Pointer.isOver(self) { hovering = false }
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+    override func viewDidHide() {
+        super.viewDidHide()
+        hovering = false
+    }
+
+    func hoverChanged() {}
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    var opensOnPress: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
-        press()
+        if opensOnPress { press() } else { holding.begin() }
     }
+
+    override func mouseDragged(with event: NSEvent) { holding.move(event) }
+    override func mouseUp(with event: NSEvent) { if holding.ends(event), isEnabled { press() } }
 
     override func keyDown(with event: NSEvent) {
         if isEnabled, event.keyCode == 49 || event.keyCode == 36 { press() } else { super.keyDown(with: event) }

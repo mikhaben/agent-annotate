@@ -40,6 +40,8 @@ final class Dropdown: HoverControl {
 
     required init?(coder: NSCoder) { nil }
 
+    override var opensOnPress: Bool { true }
+
     var options: [DropdownOption] { groups.flatMap(\.options) }
     var isOpen: Bool { panel != nil }
     var shownLabel: String { options.first { $0.value == selection }?.label ?? placeholder }

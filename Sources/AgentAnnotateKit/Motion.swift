@@ -83,6 +83,14 @@ enum Motion {
         }, completionHandler: { MainActor.assumeIsolated { done?() } })
     }
 
+    static func crossfade(_ view: NSView) {
+        guard animates(view) else { return }
+        let change = CATransition()
+        change.type = .fade
+        change.duration = bar
+        view.layer?.add(change, forKey: "look")
+    }
+
     static func dissolve(_ panel: NSPanel, over duration: Double = quick) {
         guard let content = panel.contentView else { return }
         panel.contentView = nil

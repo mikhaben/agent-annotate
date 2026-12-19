@@ -39,15 +39,7 @@ final class ShotTile: HoverControl {
 
     override var isFlipped: Bool { true }
 
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        showActions(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        showActions(false)
-    }
+    override func hoverChanged() { showActions(hovering) }
 
     func showActions(_ shown: Bool) { actions.superview?.isHidden = !shown }
 

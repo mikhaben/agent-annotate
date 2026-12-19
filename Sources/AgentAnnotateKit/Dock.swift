@@ -28,7 +28,14 @@ class DockButton: NSButton {
 
     private let prominent: Bool
     private let actionBlock: () -> Void
-    private var hover = false
+    private lazy var holding = Press(self)
+    private(set) var hover = false {
+        didSet {
+            guard hover != oldValue else { return }
+            needsDisplay = true
+            Motion.crossfade(self)
+        }
+    }
 
     init(_ label: String, icon: Glyph? = nil, caption: String? = nil, prominent: Bool = false,
          action: @escaping () -> Void) {
@@ -63,10 +70,19 @@ class DockButton: NSButton {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited,
                                                               .activeAlways], owner: self))
         super.updateTrackingAreas()
+        if hover, !Pointer.isOver(self) { hover = false }
     }
 
-    override func mouseEntered(with event: NSEvent) { hover = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hover = false; needsDisplay = true }
+    override func viewDidHide() {
+        super.viewDidHide()
+        hover = false
+    }
+
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseDown(with event: NSEvent) { if isEnabled { holding.begin() } }
+    override func mouseDragged(with event: NSEvent) { holding.move(event) }
+    override func mouseUp(with event: NSEvent) { if holding.ends(event), isEnabled { invoke() } }
 
     override func draw(_ dirtyRect: NSRect) {
         let tint = prominent ? Theme.onAccent : danger ? Theme.attentionInk : selected ? Theme.accent : DockTheme.white

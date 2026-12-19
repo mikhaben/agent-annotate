@@ -60,6 +60,48 @@ extension AnnotateApp {
         try VoiceCheck.expect(pressed == 2 && opened.count == 2, "The keyboard and VoiceOver must open the menu from the button")
     }
 
+    static func checkPointer() throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: .titled, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+            try JourneyCheck.unwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        func crossing(_ type: NSEvent.EventType) throws -> NSEvent {
+            try JourneyCheck.unwrap(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                           context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        }
+        var presses = 0
+        let tile = TileButton("Tile") { presses += 1 }
+        let dock = DockButton("Dock") { presses += 1 }
+        let (inside, outside) = (CGPoint(x: 20, y: 20), CGPoint(x: 150, y: 80))
+        for control in [tile, dock] as [NSControl] {
+            control.translatesAutoresizingMaskIntoConstraints = true
+            control.frame = CGRect(x: 10, y: 10, width: 60, height: 30)
+            window.contentView?.addSubview(control)
+            presses = 0
+            control.mouseDown(with: try event(.leftMouseDown, inside))
+            try VoiceCheck.expect(presses == 0 && control.alphaValue < 1, "A button must look pressed and wait for the release")
+            control.mouseDragged(with: try event(.leftMouseDragged, outside))
+            try VoiceCheck.expect(control.alphaValue == 1, "Sliding off must let the button go")
+            control.mouseUp(with: try event(.leftMouseUp, outside))
+            try VoiceCheck.expect(presses == 0, "Releasing outside must cancel the press")
+            control.mouseDown(with: try event(.leftMouseDown, inside))
+            control.mouseUp(with: try event(.leftMouseUp, inside))
+            control.mouseUp(with: try event(.leftMouseUp, inside))
+            try VoiceCheck.expect(presses == 1 && control.alphaValue == 1, "One click must act once, got \(presses)")
+            control.mouseEntered(with: try crossing(.mouseEntered))
+            control.isHidden = true
+            try VoiceCheck.expect(!(tile.hovering || dock.hover), "A hidden button must not come back lit")
+            control.isHidden = false
+            control.mouseEntered(with: try crossing(.mouseEntered))
+            control.frame.origin = CGPoint(x: -500, y: 0)
+            control.updateTrackingAreas()
+            try VoiceCheck.expect(!(tile.hovering || dock.hover), "A button scrolled away from the pointer must not stay lit")
+            control.removeFromSuperview()
+        }
+    }
+
     static func checkSettingsPanel() async throws {
         let rig = try VoiceRig(key: nil)
         defer { rig.finish() }

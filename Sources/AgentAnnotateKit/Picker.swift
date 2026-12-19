@@ -17,11 +17,7 @@ final class SegmentButton: DockButton {
 
     private func crossfade() {
         needsDisplay = true
-        guard window?.isVisible == true else { return }
-        let change = CATransition()
-        change.type = .fade
-        change.duration = Motion.bar
-        layer?.add(change, forKey: "selected")
+        Motion.crossfade(self)
     }
 
     private static let font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)

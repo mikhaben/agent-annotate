@@ -22,7 +22,6 @@ class ToolbarButton: DockButton {
     }
     let go: Bool
     let heading: String?
-    private var over = false
     private lazy var spinner: SpinnerView = {
         let spinner = SpinnerView(color: Theme.onAccent)
         addSubview(spinner)
@@ -49,19 +48,9 @@ class ToolbarButton: DockButton {
 
     override var intrinsicContentSize: NSSize { NSSize(width: go ? 45 + glyphWidth + titleWidth : 37, height: 37) }
 
-    override func mouseEntered(with event: NSEvent) {
-        over = true
-        super.mouseEntered(with: event)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        over = false
-        super.mouseExited(with: event)
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         let opacity: CGFloat = isEnabled || waiting ? 1 : 0.32
-        let live = over && isEnabled
+        let live = hover && isEnabled
         let fill: NSColor = go ? (live ? Theme.accentHover : Theme.accent)
             : stopped ? Theme.stoppedFill : tinted ? Theme.dockOn : live ? Theme.tileHover : .clear
         bounds.fill(fill.faded(opacity), radius: Theme.controlRadius)
