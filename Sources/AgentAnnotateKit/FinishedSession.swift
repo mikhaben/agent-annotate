@@ -15,6 +15,7 @@ struct FinishedSession {
     let copiedText: String
     let instructions: String
     let spokenNotes: String
+    var originalNotes: String?
     let screenshots: [Data]
     var video: URL?
     let voice: [VoiceTake]

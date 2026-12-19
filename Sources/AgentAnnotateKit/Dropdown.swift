@@ -10,7 +10,7 @@ struct DropdownGroup: Equatable {
     var options: [DropdownOption]
 }
 
-final class Dropdown: HoverControl {
+class Dropdown: HoverControl {
     var groups: [DropdownGroup] = [] {
         didSet { if groups != oldValue { refresh() } }
     }
@@ -19,22 +19,26 @@ final class Dropdown: HoverControl {
     }
     var placeholder = ""
     var picked: ((String) -> Void)?
+    let height: CGFloat
     private let fixedWidth: CGFloat?
-    private var panel: NSPanel?
+    private let checks: Bool
+    private(set) var panel: NSPanel?
     private var list: DropdownList?
     private var monitor: Any?
     private var resignObserver: NSObjectProtocol?
     private var typed = ""
     private var typedAt = Date.distantPast
 
-    init(_ label: String, width: CGFloat? = nil) {
+    init(_ label: String, width: CGFloat? = nil, height: CGFloat = Theme.controlHeight, checks: Bool = true) {
         fixedWidth = width
+        self.height = height
+        self.checks = checks
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier(label)
         setAccessibilityRole(.popUpButton)
         setAccessibilityLabel(label)
         onPress = { [weak self] in self?.toggle() }
-        heightAnchor.constraint(equalToConstant: Theme.controlHeight).isActive = true
+        heightAnchor.constraint(equalToConstant: height).isActive = true
         setContentHuggingPriority(.required, for: .horizontal)
     }
 
@@ -47,12 +51,12 @@ final class Dropdown: HoverControl {
     private var labelFont: NSFont { Theme.font(Theme.textSize, .semibold) }
 
     override var intrinsicContentSize: NSSize {
-        if let fixedWidth { return NSSize(width: fixedWidth, height: Theme.controlHeight) }
+        if let fixedWidth { return NSSize(width: fixedWidth, height: height) }
         let width = shownLabel.size(withAttributes: [.font: labelFont]).width + 12 + 10 + 14 + 10
-        return NSSize(width: min(280, max(200, ceil(width))), height: Theme.controlHeight)
+        return NSSize(width: min(280, max(200, ceil(width))), height: height)
     }
 
-    private func refresh() {
+    func refresh() {
         isEnabled = !options.isEmpty
         setAccessibilityValue(shownLabel)
         invalidateIntrinsicContentSize()
@@ -89,7 +93,7 @@ final class Dropdown: HoverControl {
 
     func open() {
         guard isEnabled, !isOpen, let window else { return }
-        let list = DropdownList(groups: groups, selection: selection, minimumWidth: bounds.width) { [weak self] value in
+        let list = DropdownList(groups: groups, selection: selection, checks: checks, minimumWidth: bounds.width) { [weak self] value in
             self?.choose(value)
         }
         let content = window.contentLayoutRect
@@ -112,6 +116,8 @@ final class Dropdown: HoverControl {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.appearance = window.appearance
+        panel.level = window.level
+        panel.sharingType = window.sharingType
         panel.contentView = list.scrolled(height: height)
         self.panel = panel
         self.list = list
@@ -163,7 +169,7 @@ final class Dropdown: HoverControl {
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
-        guard isEnabled, modifiers.isEmpty else { return super.keyDown(with: event) }
+        guard isEnabled, !options.isEmpty, modifiers.isEmpty else { return super.keyDown(with: event) }
         let letter = event.characters.flatMap { $0.count == 1 && !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } ? $0 : nil }
         guard let list else {
             if [125, 126, 36, 49].contains(event.keyCode) || letter != nil {
@@ -207,16 +213,18 @@ final class DropdownList: FlippedView {
     private var groups: [DropdownGroup]
     private var selection: String?
     private let minimumWidth: CGFloat
+    private let textInset: CGFloat
     private let pick: (String) -> Void
     private(set) var highlighted = 0
     private var rows: [(rect: CGRect, option: DropdownOption?, title: String?)] = []
     private let padding: CGFloat = 6
     private let optionHeight: CGFloat = 34
 
-    init(groups: [DropdownGroup], selection: String?, minimumWidth: CGFloat, pick: @escaping (String) -> Void) {
+    init(groups: [DropdownGroup], selection: String?, checks: Bool, minimumWidth: CGFloat, pick: @escaping (String) -> Void) {
         self.groups = groups
         self.selection = selection
         self.minimumWidth = minimumWidth
+        textInset = checks ? 10 + 14 + 8 : 12
         self.pick = pick
         super.init(frame: .zero)
         layoutRows()
@@ -254,8 +262,7 @@ final class DropdownList: FlippedView {
             }
             for option in group.options {
                 rows.append((CGRect(x: 0, y: y, width: 0, height: optionHeight), option, nil))
-                width = max(width, option.label.size(withAttributes: [.font: chosenFont]).width + 10 + 14 + 8 + 16
-                    + padding * 2)
+                width = max(width, option.label.size(withAttributes: [.font: chosenFont]).width + textInset + 16 + padding * 2)
                 y += optionHeight
             }
         }
@@ -339,7 +346,7 @@ final class DropdownList: FlippedView {
             let attributes: [NSAttributedString.Key: Any] = [.font: chosen ? chosenFont : optionFont,
                                                              .foregroundColor: Theme.ink]
             let size = option.label.size(withAttributes: attributes)
-            option.label.draw(at: CGPoint(x: row.rect.minX + 10 + 14 + 8, y: row.rect.midY - size.height / 2),
+            option.label.draw(at: CGPoint(x: row.rect.minX + textInset, y: row.rect.midY - size.height / 2),
                               withAttributes: attributes)
             index += 1
         }

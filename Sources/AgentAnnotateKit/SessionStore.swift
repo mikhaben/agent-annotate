@@ -153,6 +153,7 @@ final class SessionStore: SessionArchive {
             let manifest = SessionManifest(startedAt: session.startedAt, finishedAt: session.finishedAt,
                                            target: session.target, copiedText: session.copiedText,
                                            instructions: session.instructions, spokenNotes: session.spokenNotes,
+                                           originalNotes: session.originalNotes,
                                            screenshots: names, video: videoName, videoSeconds: nil, voice: takes,
                                            voiceProvider: session.voiceProvider, voiceModel: session.voiceModel,
                                            notesShots: session.notesShots.map { .init(captured: $0.captured, kept: $0.kept) })

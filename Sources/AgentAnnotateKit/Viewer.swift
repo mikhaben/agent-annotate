@@ -22,7 +22,7 @@ final class SessionViewer {
     let panel = OverlayPanel()
     let toast = Toast()
     let counter = text("", size: 13.5, color: Theme.inkSoft)
-    let transcribe = TileButton("Transcribe again", glyph: .rotate, style: .ghost, height: 30) {}
+    let transcribe = TranscribeButton()
     let copy = TileButton("Copy image", glyph: .copy, height: 30) {}
     let finder = TileButton("Show in Finder", glyph: .folder, style: .icon) {}
     let closeButton = TileButton("Close", glyph: .cross, style: .icon) {}
@@ -52,7 +52,7 @@ final class SessionViewer {
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 2)
         panel.hasShadow = true
         panel.shortcut = { [weak self] event in self?.key(event) == true }
-        transcribe.onPress = { [weak self] in self?.transcribeAgain() }
+        transcribe.chosen = { [weak self] in self?.transcribeAgain(transforming: $0) }
         copy.onPress = { [weak self] in self?.copyImage() }
         finder.onPress = { [weak self] in self?.revealImage() }
         closeButton.onPress = { [weak self] in self?.close() }
@@ -279,7 +279,7 @@ final class SessionViewer {
     }
 
     func clicked(in window: NSWindow?, at point: CGPoint) -> Bool {
-        guard isOpen, window !== panel else { return false }
+        guard isOpen, window !== panel, window == nil || window !== transcribe.panel else { return false }
         if let window, window === app.dock {
             if !(window.contentView?.hitTest(point) is CaptureStackButton) { close() }
             return false
@@ -346,6 +346,7 @@ final class SessionViewer {
         finder.isHidden = session == nil
         let running = session.map { app.history?.transcribing[$0.id] != nil } ?? false
         transcribe.isHidden = session?.manifest?.hasVoice != true
+        transcribe.offersTransform = app.offersTransformations
         transcribe.isEnabled = !running && bar?.player != nil
         transcribe.toolTip = bar?.player == nil ? bar?.unavailable.stringValue : nil
         let said = subtitle(session)
@@ -411,15 +412,16 @@ final class SessionViewer {
         app.reveal(url)
     }
 
-    func transcribeAgain() {
+    func transcribeAgain(transforming: Bool) {
         guard let session = stored else { return }
-        app.history?.transcribeAgain(session.id)
+        app.history?.transcribeAgain(session.id, transforming: transforming)
     }
 
     func close() {
         guard isOpen else { return }
         let home = isLive ? app.dock : app.settings?.window
         isOpen = false
+        transcribe.close()
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
         loading?.cancel()
@@ -449,6 +451,7 @@ final class SessionViewer {
     }
 
     func key(_ event: NSEvent) -> Bool {
+        if transcribe.isOpen { return false }
         switch Int(event.keyCode) {
         case kVK_Escape: close()
         case kVK_Space where isLive:

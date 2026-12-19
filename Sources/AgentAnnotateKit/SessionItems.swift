@@ -28,7 +28,9 @@ extension SessionManifest {
                 if let shot = take.screenshot, shot >= index { take.screenshot = shot > 0 ? shot - 1 : nil }
                 return take
             }
-            next.spokenNotes = SpokenNotes.removing(shot: index, from: spokenNotes, leaving: next.screenshots.count)
+            let left = next.screenshots.count
+            next.spokenNotes = SpokenNotes.removing(shot: index, from: spokenNotes, leaving: left)
+            next.originalNotes = originalNotes.map { SpokenNotes.removing(shot: index, from: $0, leaving: left) }
             if copiedText == Self.copied(instructions, spokenNotes) {
                 next.copiedText = Self.copied(instructions, next.spokenNotes)
             }
@@ -45,6 +47,7 @@ extension SessionManifest {
             next.voiceModel = nil
             next.instructions = ""
             next.spokenNotes = ""
+            next.originalNotes = nil
             next.copiedText = ""
             return (next, voice.compactMap(\.file))
         }

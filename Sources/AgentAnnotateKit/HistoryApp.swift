@@ -6,7 +6,7 @@ extension AnnotateApp {
         let keeper = HistoryKeeper(store: store, defaults: environment.defaults, credential: { [weak self] in
             guard let self else { throw CancellationError() }
             return try voiceCredential()
-        }, makeTranscriber: environment.services.makeTranscriber)
+        }, makeTranscriber: environment.services.makeTranscriber, makeTransformer: { [unowned self] in transformerWithCurrentSettings() })
         keeper.notify = { [weak self] notice in self?.showHistoryNotice(notice) }
         keeper.openProviders = { [weak self] in
             self?.viewer?.close()

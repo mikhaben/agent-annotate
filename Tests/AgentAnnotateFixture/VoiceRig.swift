@@ -380,6 +380,10 @@ final class VoiceRig {
         return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
     }
 
+    static func error(_ message: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["error": ["message": message]])) ?? Data()
+    }
+
     static func messages(_ request: URLRequest) -> [[String: Any]] {
         guard let body = request.httpBody,
               let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return [] }

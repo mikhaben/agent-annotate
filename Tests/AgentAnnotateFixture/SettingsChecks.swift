@@ -278,6 +278,7 @@ extension AnnotateApp {
         try await exportDockStates(directory)
         try exportSelection(directory)
         try await exportHistory(directory)
+        try await exportHistoryTransformations(directory)
     }
 
     private static func exportDockStates(_ directory: String) async throws {

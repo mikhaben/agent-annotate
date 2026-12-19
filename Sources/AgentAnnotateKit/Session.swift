@@ -109,6 +109,8 @@ final class CaptureSession {
 
     var shownNotes: String? { spokenNotes.map { transformed?($0) ?? $0 } }
 
+    var originalNotes: String? { spokenNotes.flatMap { transformed?($0) == nil ? nil : $0 } }
+
     var transformed: ((String) -> String?)?
 
     var notesShots: [NotesShot] {

@@ -137,7 +137,8 @@ extension AnnotateApp {
         try await checkItemRemovalWhileTranscribing()
         try await checkItemRemovalDuringSave()
         try await checkViewer()
-        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, long list, detail, deleting items one by one, viewer and Transcribe again checks passed")
+        try await checkHistoryTransformations()
+        print("History store, replace, off-main save, crash recovery, saved again, failure, unreadable, retention, page, long list, detail, deleting items one by one, viewer, Transcribe again and both versions of transformed notes checks passed")
     }
 
     private static func checkManifestParsing() throws {

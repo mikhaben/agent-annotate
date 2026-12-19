@@ -111,6 +111,9 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the copy finishes") { app.pendingCopy == nil && app.session == nil }
         try VoiceCheck.expect(VoiceCheck.copiedText(rig) == "Typed note.\n\n" + VoiceCheck.notes("two(one(Fix the header.))"),
                               "Transformations must run in order on the spoken notes, got \(VoiceCheck.copiedText(rig) ?? "nil")")
+        try VoiceCheck.expect(rig.archive.saved.last?.originalNotes == VoiceCheck.notes("Fix the header.")
+                              && rig.archive.saved.last?.spokenNotes == VoiceCheck.notes("two(one(Fix the header.))"),
+                              "History must receive the notes before and after the transformations")
         try VoiceCheck.expect(rig.textRequests.map { VoiceRig.bearer($0) } == [fixtureKey, TransformCheck.groqKey],
                               "Each step must use its own provider's key")
         try VoiceCheck.expect(rig.textRequests.allSatisfy { !VoiceRig.userText($0).contains("Typed note.") },
@@ -137,6 +140,8 @@ extension AnnotateApp {
         try await VoiceCheck.waitUntil("the copy finishes") { VoiceCheck.copiedText(plain) != nil }
         try VoiceCheck.expect(plain.textRequests.isEmpty && VoiceCheck.copiedText(plain) == VoiceCheck.notes("Fix the header."),
                               "With no transformations nothing is sent")
+        try await VoiceCheck.waitUntil("History receives the session") { !plain.archive.saved.isEmpty }
+        try VoiceCheck.expect(plain.archive.saved.last?.originalNotes == nil, "Without transformations there is one version to keep")
     }
 
     private static func checkTransformFailure() async throws {
@@ -180,6 +185,9 @@ extension AnnotateApp {
         try VoiceCheck.button("Copy", in: shown.view).performClick(nil)
         await plain.landingJob?.value
         try VoiceCheck.expect(VoiceCheck.copiedText(failing) == VoiceCheck.notes("Fix the header."), "Copy in review copies what review shows")
+        try VoiceCheck.expect(failing.archive.saved.last?.originalNotes == nil
+                              && failing.archive.saved.last?.spokenNotes == VoiceCheck.notes("Fix the header."),
+                              "A failed transformation must not be kept as a transformed version")
         plain.teardown()
     }
 
