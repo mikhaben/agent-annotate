@@ -296,6 +296,13 @@ final class NoteTransformer {
         launch(run.notes)
     }
 
+    func transformOnce(_ notes: String) async throws -> String {
+        if let reason = blocked() { throw TextFailure(message: reason) }
+        let steps = steps()
+        guard !steps.isEmpty else { throw TextFailure(message: "There are no transformations to run.") }
+        return try await transform(notes, steps: steps)
+    }
+
     func settled() async {
         while let job {
             await job.value

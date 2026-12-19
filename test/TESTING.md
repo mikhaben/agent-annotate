@@ -40,7 +40,7 @@ Driver: the `AgentAnnotateFixture` executable, offscreen AppKit with synthetic f
 | `--frames [pen, finish, eraser, laser, voice, video or history]` | Main-thread time per event and frame, described under [Frame times](#frame-times) |
 | `--check-bundle-info <plist> <binary> <icon>` | [Capture link](../docs/features/capture-link.md) registration and bundle metadata |
 | `--export <dock.png>` | Offscreen dock render plus a synthetic Capture v1 JSON on stdout |
-| `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review, and `overlay-*.png` renders of the selection overlay; run by `make fixture`, not `make check` |
+| `--export-settings <dir>` | Offscreen `settings-*.png` renders of every Settings section, the History states, the transformation dialog and shortcut states, `viewer-history.png`, `viewer-unplaced.png`, `viewer-transcribe-menu.png` and `viewer-live.png`, and `dock-*.png` renders of the recording dock states, the result notices, the picker and review, and `overlay-*.png` renders of the selection overlay; run by `make fixture`, not `make check` |
 | `--video-scratch <dir>` | [Video](../docs/features/video.md) scratch cleanup on SIGTERM; not run by `make check` |
 
 **Handles** Accessibility labels set through `DockButton` and `setAccessibilityLabel` in `Sources/AgentAnnotateKit`. Fixtures find buttons by those labels.

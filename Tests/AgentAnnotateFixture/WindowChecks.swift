@@ -113,9 +113,14 @@ extension AnnotateApp {
                               "Settings must be an ordinary window with a Dock icon, in the Space the user is in, also over a full-screen app")
         try VoiceCheck.expect(window.level == .normal && window.sharingType != .none,
                               "Settings must be an ordinary shareable window, or the picker can't offer it and screenshots leave it out")
-        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map { window.standardWindowButton($0) }
-        try VoiceCheck.expect(window.styleMask.isSuperset(of: [.closable, .miniaturizable]) && buttons.allSatisfy { $0?.isHidden == false && $0?.isEnabled == true },
-                              "Close, Minimize and Zoom must all work")
+        let plain = NSWindow(contentRect: window.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        func working(_ window: NSWindow) -> [Bool] {
+            [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map {
+                window.standardWindowButton($0).map { !$0.isHidden && $0.isEnabled } == true
+            }
+        }
+        try VoiceCheck.expect(window.styleMask.isSuperset(of: plain.styleMask) && working(window) == working(plain),
+                              "Close, Minimize and Zoom must work as in any window, got \(working(window)) against \(working(plain))")
         window.setContentSize(CGSize(width: SettingsWindow.size.width, height: 900))
         window.contentView?.layoutSubtreeIfNeeded()
         let scroll = VoiceCheck.subviews(of: try JourneyCheck.unwrap(window.contentView)).compactMap { $0 as? NSScrollView }.map(\.frame.height).max()

@@ -264,7 +264,7 @@ extension AnnotateApp {
         return FinishedSession(
             startedAt: session.startedAt, finishedAt: Date(), target: targetName(session.target),
             copiedText: export.text, instructions: session.text, spokenNotes: session.shownNotes ?? "",
-            screenshots: export.images, video: nil,
+            originalNotes: session.originalNotes, screenshots: export.images, video: nil,
             voice: takes.map { take in
                 FinishedSession.VoiceTake(samples: take.samples, sampleRate: VoiceAudio.sampleRate,
                                           transcript: take.transcript,

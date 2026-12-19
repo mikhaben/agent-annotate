@@ -435,9 +435,10 @@ final class Toast: Surface {
 
     private let message = text("", weight: .semibold)
     private let icon = GlyphView(.alert, color: Theme.attentionInk)
-    private var undo: (() -> Void)?
+    private var perform: (() -> Void)?
     private var timer: Task<Void, Never>?
     private let button = TileButton("Undo", height: 30) {}
+    let undo = TileButton("Undo", height: 30) {}
     private let close = TileButton("Dismiss", glyph: .cross, style: .icon) {}
     private let digits = CountdownLabel()
     private var countdown: Countdown?
@@ -453,7 +454,8 @@ final class Toast: Surface {
         button.onPress = { [weak self] in self?.runUndo() }
         close.onPress = { [weak self] in self?.dismiss() }
         icon.isHidden = true
-        pin(stack([icon, message, button, digits, close], spacing: 14), inside: self,
+        undo.isHidden = true
+        pin(stack([icon, message, stack([button, undo], spacing: 8), digits, close], spacing: 14), inside: self,
             insets: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 12))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -485,7 +487,8 @@ final class Toast: Surface {
         digits.follow(countdown)
     }
 
-    func show(_ text: String, action: String?, alert: Bool = false, lasts: Duration?, perform: (() -> Void)?) {
+    func show(_ text: String, action: String?, alert: Bool = false, lasts: Duration?, perform: (() -> Void)?,
+              undo: (() -> Void)? = nil) {
         message.stringValue = text
         message.textColor = alert ? Theme.attentionInk : Theme.ink
         icon.isHidden = !alert
@@ -496,7 +499,12 @@ final class Toast: Surface {
         countdown = nil
         digits.follow(nil)
         setAccessibilityLabel(action ?? text)
-        undo = perform
+        self.perform = perform
+        self.undo.isHidden = undo == nil
+        self.undo.onPress = { [weak self] in
+            self?.dismiss()
+            undo?()
+        }
         fader.set(true)
         timer?.cancel()
         timer = nil
@@ -512,15 +520,15 @@ final class Toast: Surface {
     func dismiss() {
         timer?.cancel()
         timer = nil
-        undo = nil
+        perform = nil
         countdown = nil
         digits.release()
         fader.set(false)
     }
 
     func runUndo() {
-        let undo = undo
+        let perform = perform
         dismiss()
-        undo?()
+        perform?()
     }
 }

@@ -201,7 +201,7 @@ extension AnnotateApp {
         page.refresh()
         page.open(voiced.id)
         view = try HistoryUI.view(app)
-        let again = try SettingsCheck.control("Transcribe again", in: view, as: TileButton.self)
+        let again = try SettingsCheck.control("Transcribe again", in: view, as: TranscribeButton.self)
         try HistoryCheck.expect(again.isEnabled == false && again.toolTip?.contains(audio) == true,
                                 "Missing audio must disable Transcribe again with the reason")
         try HistoryCheck.expect(SettingsCheck.shows("Voice audio unavailable. The voice audio is missing: \(audio) is not in the session folder.",

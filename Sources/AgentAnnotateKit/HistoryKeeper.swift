@@ -6,6 +6,12 @@ struct HistoryNotice {
     var action: String?
     var alert = false
     var perform: (() -> Void)?
+    var undo: (() -> Void)?
+}
+
+enum TranscribeStage: Equatable {
+    case transcribing(VoiceChoice)
+    case transforming
 }
 
 @MainActor
@@ -21,6 +27,7 @@ final class HistoryKeeper {
     let now: () -> Date
     let credential: () throws -> VoiceCredential
     let makeTranscriber: (VoiceChoice, String) -> any STTEngine
+    let makeTransformer: () -> NoteTransformer
     var notify: ((HistoryNotice) -> Void)?
     var openProviders: (() -> Void)?
     var changed: (() -> Void)?
@@ -35,17 +42,19 @@ final class HistoryKeeper {
     private var observer: (any NSObjectProtocol)?
     private var appliedDays: Int?
     private(set) var purged: (count: Int, days: Int)?
-    private(set) var transcribing: [String: VoiceChoice] = [:]
+    private(set) var transcribing: [String: TranscribeStage] = [:]
     private var jobs: [String: Task<Void, Never>] = [:]
 
     init(store: SessionStore, defaults: UserDefaults, now: @escaping () -> Date = Date.init,
          credential: @escaping () throws -> VoiceCredential,
-         makeTranscriber: @escaping (VoiceChoice, String) -> any STTEngine) {
+         makeTranscriber: @escaping (VoiceChoice, String) -> any STTEngine,
+         makeTransformer: @escaping () -> NoteTransformer) {
         self.store = store
         self.defaults = defaults
         self.now = now
         self.credential = credential
         self.makeTranscriber = makeTranscriber
+        self.makeTransformer = makeTransformer
         store.changed = { [weak self] in self?.changed?() }
         store.savedAgain = { [weak self] id in
             guard let self, deletions.contains(id) else { return }
@@ -214,9 +223,10 @@ extension HistoryKeeper {
         return .ready(urls)
     }
 
-    static func label(_ choice: VoiceChoice) -> String {
+    static func label(_ stage: TranscribeStage) -> String {
+        guard case let .transcribing(choice) = stage else { return "Transforming…" }
         let model = choice.provider.voiceModels.first { $0.id == choice.model }?.name ?? choice.model
-        return "\(choice.provider.name) · \(model)"
+        return "Transcribing again with \(choice.provider.name) · \(model)…"
     }
 
     func stopTranscribing(_ id: String) {
@@ -225,7 +235,7 @@ extension HistoryKeeper {
         changed?()
     }
 
-    func transcribeAgain(_ id: String) {
+    func transcribeAgain(_ id: String, transforming: Bool = false) {
         guard jobs[id] == nil, let session = store.session(id), let manifest = session.manifest else { return }
         if case let .missing(reason) = audio(session) {
             notify?(HistoryNotice(text: reason, alert: true))
@@ -245,58 +255,109 @@ extension HistoryKeeper {
             return
         }
         let choice = current.choice
-        transcribing[id] = choice
+        let transformer = transforming ? makeTransformer() : nil
+        begin(id, .transcribing(choice)) { keeper in
+            do {
+                let next = try await keeper.transcribe(manifest, in: session, choice: choice, key: key)
+                return await keeper.replace(id, manifest, with: next, transformer: transformer)
+            } catch {
+                return keeper.failure(error, id: id, choice: choice, key: key, transforming: transforming)
+            }
+        }
+    }
+
+    private func begin(_ id: String, _ stage: TranscribeStage, _ work: @escaping (HistoryKeeper) async -> HistoryNotice) {
+        transcribing[id] = stage
         changed?()
         jobs[id] = Task { [weak self] in
-            let outcome: Result<SessionManifest, any Error>
-            do {
-                outcome = .success(try await Self.transcribe(manifest, in: session, choice: choice, key: key,
-                                                             make: { self?.makeTranscriber($0, $1) }))
-            } catch {
-                outcome = .failure(error)
-            }
-            guard !Task.isCancelled, let self else { return }
-            await self.finish(id, previous: manifest, outcome: outcome, choice: choice, key: key)
+            guard let self else { return }
+            let notice = await work(self)
+            guard !Task.isCancelled else { return }
+            jobs[id] = nil
+            transcribing[id] = nil
+            notify?(notice)
+            changed?()
         }
     }
 
-    private func finish(_ id: String, previous: SessionManifest, outcome: Result<SessionManifest, any Error>,
-                        choice: VoiceChoice, key: String) async {
-        let notice: HistoryNotice
-        switch outcome {
-        case let .success(next):
-            notice = await replace(id, previous, with: next)
-        case let .failure(error):
-            let reason = error.localizedDescription.replacingOccurrences(of: key, with: "[key]")
-            let text = "Transcribe again failed with \(choice.provider.name): \(reason)"
-            if let failure = error as? EngineFailure, let status = failure.httpStatus, [401, 403].contains(status) {
-                notice = HistoryNotice(text: text, action: "Open Providers", alert: true,
-                                       perform: { [weak self] in self?.openProviders?() })
-            } else if error is SilentTranscript || error is SessionAudioIssue {
-                notice = HistoryNotice(text: error is SilentTranscript ? reason : text, alert: true)
-            } else {
-                notice = HistoryNotice(text: text, action: "Retry", alert: true,
-                                       perform: { [weak self] in self?.transcribeAgain(id) })
-            }
+    private func failure(_ error: any Error, id: String, choice: VoiceChoice, key: String, transforming: Bool) -> HistoryNotice {
+        let reason = error.localizedDescription.replacingOccurrences(of: key, with: "[key]")
+        let text = "Transcribe again failed with \(choice.provider.name): \(reason)"
+        if let failure = error as? EngineFailure, let status = failure.httpStatus, [401, 403].contains(status) {
+            return HistoryNotice(text: text, action: "Open Providers", alert: true,
+                                 perform: { [weak self] in self?.openProviders?() })
         }
-        guard !Task.isCancelled else { return }
-        jobs[id] = nil
-        transcribing[id] = nil
-        notify?(notice)
-        changed?()
+        if error is SilentTranscript || error is SessionAudioIssue {
+            return HistoryNotice(text: error is SilentTranscript ? reason : text, alert: true)
+        }
+        return HistoryNotice(text: text, action: "Retry", alert: true,
+                             perform: { [weak self] in self?.transcribeAgain(id, transforming: transforming) })
     }
 
-    private func replace(_ id: String, _ previous: SessionManifest, with next: SessionManifest) async -> HistoryNotice {
+    private func replace(_ id: String, _ previous: SessionManifest, with next: SessionManifest,
+                         transformer: NoteTransformer?) async -> HistoryNotice {
         do {
             guard try await store.update(id, { $0.replacing(previous, with: next) }) else {
                 return HistoryNotice(text: "This session changed while it was transcribing, so the new transcript was not used.",
-                                     action: "Retry", alert: true, perform: { [weak self] in self?.transcribeAgain(id) })
+                                     action: "Retry", alert: true, perform: { [weak self] in
+                                         self?.transcribeAgain(id, transforming: transformer != nil)
+                                     })
             }
-            return HistoryNotice(text: "Transcript replaced", action: "Undo", perform: { [weak self] in
-                self?.restoreTranscript(id, previous, over: next)
-            })
         } catch {
             return HistoryNotice(text: error.localizedDescription, alert: true)
+        }
+        guard let transformer, !Task.isCancelled else { return replaced("Transcript replaced", id, previous, over: next) }
+        transcribing[id] = .transforming
+        changed?()
+        return await transform(id, next, with: transformer, undoingTo: previous, done: "Transcript replaced")
+    }
+
+    private func replaced(_ text: String, _ id: String, _ previous: SessionManifest, over next: SessionManifest) -> HistoryNotice {
+        HistoryNotice(text: text, action: "Undo", perform: undoing(id, previous, over: next))
+    }
+
+    private func undoing(_ id: String, _ previous: SessionManifest, over next: SessionManifest) -> () -> Void {
+        { [weak self] in self?.restoreTranscript(id, previous, over: next) }
+    }
+
+    private func transform(_ id: String, _ current: SessionManifest, with transformer: NoteTransformer,
+                           undoingTo previous: SessionManifest, done: String) async -> HistoryNotice {
+        let retry: () -> Void = { [weak self] in self?.retryTransform(id, after: current, undoingTo: previous) }
+        let original = current.notes(original: true)
+        var next = current
+        do {
+            next.spokenNotes = try await transformer.transformOnce(original)
+        } catch {
+            let reason = error.localizedDescription
+            let stop = reason.last?.isPunctuation == true ? "" : "."
+            return HistoryNotice(text: "\(reason)\(stop) The transcript is saved untransformed.", action: "Retry", alert: true,
+                                 perform: retry, undo: undoing(id, previous, over: current))
+        }
+        next.originalNotes = original
+        next.copiedText = SpokenNotes.join(instructions: current.instructions, notes: next.spokenNotes)
+        let transformed = next
+        do {
+            guard try await store.update(id, { $0.replacing(current, with: transformed) }) else {
+                return HistoryNotice(text: "This session changed while its notes were transforming, so the result was not used.",
+                                     action: "Retry", alert: true, perform: retry)
+            }
+            return replaced(done, id, previous, over: transformed)
+        } catch {
+            return HistoryNotice(text: error.localizedDescription, action: "Retry", alert: true, perform: retry,
+                                 undo: undoing(id, previous, over: current))
+        }
+    }
+
+    private func retryTransform(_ id: String, after saved: SessionManifest, undoingTo previous: SessionManifest) {
+        guard jobs[id] == nil, let current = store.session(id)?.manifest else { return }
+        guard !current.spokenNotes.isEmpty else {
+            notify?(HistoryNotice(text: "This session has no spoken notes to transform.", alert: true))
+            return
+        }
+        let earlier = current.replacing(saved, with: previous) ?? current
+        let transformer = makeTransformer()
+        begin(id, .transforming) { keeper in
+            await keeper.transform(id, current, with: transformer, undoingTo: earlier, done: "Notes transformed")
         }
     }
 
@@ -316,8 +377,8 @@ extension HistoryKeeper {
         var errorDescription: String? { "No speech was heard in the kept audio. The transcript is unchanged." }
     }
 
-    private static func transcribe(_ manifest: SessionManifest, in session: StoredSession, choice: VoiceChoice, key: String,
-                                   make: (VoiceChoice, String) -> (any STTEngine)?) async throws -> SessionManifest {
+    private func transcribe(_ manifest: SessionManifest, in session: StoredSession, choice: VoiceChoice,
+                            key: String) async throws -> SessionManifest {
         var next = manifest
         var spoken: [SpokenTake] = []
         var heard = false
@@ -330,9 +391,8 @@ extension HistoryKeeper {
             }
             let url = session.file(file)
             let samples = try await Task.detached { try SessionAudio.read(url, sampleRate: VoiceAudio.sampleRate) }.value
-            guard let engine = make(choice, key) else { throw CancellationError() }
             var final: STTResult?
-            for try await result in engine.transcribe(.samples(samples, sampleRate: VoiceAudio.sampleRate))
+            for try await result in makeTranscriber(choice, key).transcribe(.samples(samples, sampleRate: VoiceAudio.sampleRate))
             where result.state == .final {
                 final = result
             }
@@ -347,6 +407,7 @@ extension HistoryKeeper {
         guard heard else { throw SilentTranscript() }
         let notes = SpokenNotes.block(takes: spoken, shots: manifest.shotTimes)
         next.spokenNotes = notes ?? ""
+        next.originalNotes = nil
         next.copiedText = SpokenNotes.join(instructions: manifest.instructions, notes: notes)
         next.voiceProvider = choice.provider.rawValue
         next.voiceModel = choice.model

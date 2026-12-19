@@ -40,14 +40,29 @@ extension AnnotateApp {
 
     func isRunnable(_ step: Transformation) -> Bool { transformProblem(step) == nil }
 
+    var offersTransformations: Bool { transformationsUnreadable || !transformations.isEmpty }
+
+    private var transformationsBlocked: String? {
+        transformationsUnreadable ? "\(Self.unreadableTransformations) Delete them in Settings → Transformations." : nil
+    }
+
+    func transformerWithCurrentSettings() -> NoteTransformer {
+        let steps = transformations
+        let blocked = transformationsBlocked
+        let saved = Dictionary(uniqueKeysWithValues: Set(steps.compactMap(\.provider)).map { provider in
+            (provider, Result { try keys.key(provider) })
+        })
+        let transformer = NoteTransformer(steps: { steps }, key: { try saved[$0]?.get() }, send: environment.sendText)
+        transformer.blocked = { blocked }
+        return transformer
+    }
+
     func makeTransformer() -> NoteTransformer {
         let transformer = NoteTransformer(steps: { [weak self] in self?.transformations ?? [] },
                                           key: { [weak self] provider in try self?.keys.key(provider) },
                                           send: environment.sendText)
         transformer.changed = { [weak self] in self?.updateSession() }
-        transformer.blocked = { [weak self] in
-            self?.transformationsUnreadable == true ? "\(Self.unreadableTransformations) Delete them in Settings → Transformations." : nil
-        }
+        transformer.blocked = { [weak self] in self?.transformationsBlocked }
         return transformer
     }
 

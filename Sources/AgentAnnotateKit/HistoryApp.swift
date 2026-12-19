@@ -6,7 +6,7 @@ extension AnnotateApp {
         let keeper = HistoryKeeper(store: store, defaults: environment.defaults, credential: { [weak self] in
             guard let self else { throw CancellationError() }
             return try voiceCredential()
-        }, makeTranscriber: environment.services.makeTranscriber)
+        }, makeTranscriber: environment.services.makeTranscriber, makeTransformer: { [unowned self] in transformerWithCurrentSettings() })
         keeper.notify = { [weak self] notice in self?.showHistoryNotice(notice) }
         keeper.openProviders = { [weak self] in
             self?.viewer?.close()
@@ -35,7 +35,7 @@ extension AnnotateApp {
         if let toast = viewer?.isOpen == true ? viewer?.toast : settings?.toast {
             if notice.alert || notice.action == nil {
                 toast.show(notice.text, action: notice.action, alert: notice.alert,
-                           lasts: notice.alert ? nil : Toast.brief, perform: notice.perform)
+                           lasts: notice.alert ? nil : Toast.brief, perform: notice.perform, undo: notice.undo)
             } else {
                 toast.show(notice.text, action: notice.action, countdown: Countdown(HistoryKeeper.undoWindow) {},
                            perform: notice.perform)

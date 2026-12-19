@@ -27,6 +27,7 @@ struct SessionManifest: Codable, Equatable {
     var copiedText: String
     var instructions: String
     var spokenNotes: String
+    var originalNotes: String?
     var screenshots: [String]
     var video: String?
     var videoSeconds: Double?
@@ -40,6 +41,14 @@ struct SessionManifest: Codable, Equatable {
     var untranscribed: Bool { voice.contains { $0.transcript == nil } }
     var hasVoice: Bool { !voice.isEmpty }
     var canCopy: Bool { !copiedText.isEmpty || !screenshots.isEmpty }
+
+    var hasBothNotes: Bool { originalNotes.map { $0 != spokenNotes } ?? false }
+
+    func notes(original: Bool) -> String { original ? originalNotes ?? spokenNotes : spokenNotes }
+
+    func text(original: Bool) -> String {
+        original && hasBothNotes ? SpokenNotes.join(instructions: instructions, notes: originalNotes) : copiedText
+    }
 
     var shotTimes: [NotesShot] { notesShots.map { NotesShot(captured: $0.captured, kept: $0.kept) } }
 

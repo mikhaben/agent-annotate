@@ -123,7 +123,8 @@ final class SessionDetail {
     private(set) var session: StoredSession
     private(set) var player: SessionPlayer?
     private(set) var bar: PlayerBar?
-    private(set) var transcribe: TileButton?
+    private(set) var transcribe: TranscribeButton?
+    private var showsOriginal = false
     private var video: VideoSection?
     private var gallery: NSView?
     private unowned let app: AnnotateApp
@@ -161,6 +162,7 @@ final class SessionDetail {
             player = nil
             bar = nil
         }
+        if now?.hasBothNotes != true { showsOriginal = false }
         session = next
         guard let manifest = next.manifest, let keeper else { return }
         for subview in view.subviews { subview.removeFromSuperview() }
@@ -261,10 +263,7 @@ final class SessionDetail {
         let running = keeper.transcribing[session.id]
         var actions: [NSView] = []
         if manifest.hasVoice {
-            let again = TileButton("Transcribe again", glyph: .rotate, style: .ghost, height: 30) { [weak self] in
-                guard let self else { return }
-                keeper.transcribeAgain(session.id)
-            }
+            let again = transcribeButton(.ghost, keeper: keeper)
             if case let .missing(reason) = audio {
                 again.isEnabled = false
                 again.toolTip = reason
@@ -278,7 +277,7 @@ final class SessionDetail {
         if !manifest.copiedText.isEmpty {
             actions.append(CopyButton.make("Copy text", style: .plain, height: 30) { [weak self] in
                 guard let self else { return false }
-                return app.copyText(manifest.copiedText)
+                return app.copyText(manifest.text(original: showsOriginal))
             })
         }
         let title = manifest.hasVoice ? "Voice and text" : "Text"
@@ -307,15 +306,12 @@ final class SessionDetail {
             if let bar { body.append(bar) }
         }
         if let running {
-            let line = text("Transcribing again with \(HistoryKeeper.label(running))…", size: 13.5, color: Theme.inkSoft)
+            let line = text(HistoryKeeper.label(running), size: 13.5, color: Theme.inkSoft)
             line.identifier = NSUserInterfaceItemIdentifier("transcribing again")
             body.append(stack([GlyphView(.rotate, side: 16), line], spacing: 8))
         } else if manifest.untranscribed, case .ready = audio {
-            let retry = TileButton("Transcribe again", glyph: nil, style: .primary, height: 30) { [weak self] in
-                guard let self else { return }
-                keeper.transcribeAgain(session.id)
-            }
-            body.append(NoticeBox("Voice not transcribed. The audio is kept.", trailing: [retry]))
+            body.append(NoticeBox("Voice not transcribed. The audio is kept.",
+                                  trailing: [transcribeButton(.primary, keeper: keeper)]))
         }
         let ink = running == nil ? Theme.ink : Theme.inkFaint
         if !manifest.instructions.isEmpty {
@@ -325,29 +321,55 @@ final class SessionDetail {
             typed.identifier = NSUserInterfaceItemIdentifier("typed text")
             body.append(typed)
         }
-        let lines = SpokenLine.parse(manifest.spokenNotes)
-        if !lines.isEmpty {
-            let notes = lines.map { line -> NSView in
-                let words = NSTextField(wrappingLabelWithString: line.text)
-                words.font = Theme.font(Theme.textSize, .regular)
-                words.textColor = ink
-                words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                guard let shot = line.shot else { return words }
-                let chip = TileButton("\(shot + 1)", style: .plain, height: 22) { [weak self] in
-                    guard let self else { return }
-                    app.openStoredViewer(session, at: shot)
-                }
-                chip.identifier = NSUserInterfaceItemIdentifier("Show image \(shot + 1)")
-                chip.setAccessibilityLabel("Show image \(shot + 1)")
-                return spokenRow(chip, words)
+        if !SpokenLine.parse(manifest.spokenNotes).isEmpty {
+            let holder = NSView()
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            let show: (Bool) -> Void = { [weak self, weak holder] original in
+                guard let self, let holder else { return }
+                showsOriginal = original
+                for view in holder.subviews { view.removeFromSuperview() }
+                pin(spokenList(manifest.notes(original: original), ink: ink), inside: holder)
             }
-            let list = column(notes, spacing: 8)
-            list.identifier = NSUserInterfaceItemIdentifier("spoken notes")
-            body.append(list)
+            if manifest.hasBothNotes {
+                let spacer = NSView()
+                spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                body.append(stack([NotesSwitch(showsOriginal: showsOriginal, chosen: show), spacer], spacing: 0))
+            }
+            show(showsOriginal)
+            body.append(holder)
         }
         if body.isEmpty { body.append(text("No speech was heard.", size: 13.5, color: Theme.inkFaint)) }
         let card = Surface(fill: Theme.card, radius: Theme.cardRadius, ring: Theme.cardRing)
         pin(column(body, spacing: 14), inside: card, insets: NSEdgeInsets(top: 16, left: 16, bottom: 18, right: 16))
         return column([top, card], spacing: 9)
+    }
+
+    private func transcribeButton(_ style: TranscribeButton.Style, keeper: HistoryKeeper) -> TranscribeButton {
+        let button = TranscribeButton(style)
+        button.offersTransform = app.offersTransformations
+        button.chosen = { [weak self] transforming in
+            guard let self else { return }
+            keeper.transcribeAgain(session.id, transforming: transforming)
+        }
+        return button
+    }
+
+    private func spokenList(_ notes: String, ink: NSColor) -> NSView {
+        let list = column(SpokenLine.parse(notes).map { line in
+            let words = NSTextField(wrappingLabelWithString: line.text)
+            words.font = Theme.font(Theme.textSize, .regular)
+            words.textColor = ink
+            words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            guard let shot = line.shot else { return words }
+            let chip = TileButton("\(shot + 1)", style: .plain, height: 22) { [weak self] in
+                guard let self else { return }
+                app.openStoredViewer(session, at: shot)
+            }
+            chip.identifier = NSUserInterfaceItemIdentifier("Show image \(shot + 1)")
+            chip.setAccessibilityLabel("Show image \(shot + 1)")
+            return spokenRow(chip, words)
+        }, spacing: 8)
+        list.identifier = NSUserInterfaceItemIdentifier("spoken notes")
+        return list
     }
 }

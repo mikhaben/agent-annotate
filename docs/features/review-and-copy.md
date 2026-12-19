@@ -21,7 +21,7 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 - [AnnotateApp.finish](../../Sources/AgentAnnotateKit/AppFinish.swift#L44) and [land](../../Sources/AgentAnnotateKit/AppFinish.swift#L144): waiting, the clipboard write, paste back and the result.
 - [whenExportIsReady](../../Sources/AgentAnnotateKit/AppExport.swift#L4): Finish, review and the viewer wait here until every marked image is made.
 - [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L200): the History save after the clipboard, its slow notice and its failure.
-- [FinishedSession](../../Sources/AgentAnnotateKit/FinishedSession.swift#L3) and [SessionArchive](../../Sources/AgentAnnotateKit/FinishedSession.swift#L27): what History receives.
+- [FinishedSession](../../Sources/AgentAnnotateKit/FinishedSession.swift#L3) and [SessionArchive](../../Sources/AgentAnnotateKit/FinishedSession.swift#L28): what History receives.
 - [LivePaste](../../Sources/AgentAnnotateKit/PasteBack.swift#L35): the Accessibility check and the ⌘V sent to the app you were in.
 - [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L431) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L510): entering review and copying from it.
 - [ReviewDock](../../Sources/AgentAnnotateKit/Review.swift#L64): review controls, the instructions editor and the spoken notes area.
