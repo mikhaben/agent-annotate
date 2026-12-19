@@ -220,6 +220,7 @@ extension AnnotateApp {
         page.keep.choose("7")
         try VoiceCheck.expect(rig.defaults.integer(forKey: HistoryKeeper.retentionDefaultsKey) == 7,
                               "Keep sessions must store the days History reads")
+        try SettingsCheck.accent(app, page, rig)
         app.setVideo(true)
         app.teardown()
         try VoiceCheck.expect(rig.app(voice: false).wantsVideo, "A new launch must start with the remembered video mode")
@@ -378,6 +379,37 @@ extension AnnotateApp {
 }
 
 extension SettingsCheck {
+    static func accent(_ app: AnnotateApp, _ page: GeneralPage, _ rig: VoiceRig) throws {
+        func chosen() -> [Accent] { page.accent.swatches.filter(\.selected).map(\.accent) }
+        try VoiceCheck.expect(chosen() == [.green] && Theme.accent == Accent.green.color, "The accent must start green, got \(chosen())")
+        let finish = ToolbarButton("Finish", go: true) {}
+        let dock = app.dock.contentView
+        app.dock.contentView = finish
+        app.dock.setContentSize(NSSize(width: 100, height: 37))
+        for accent in Accent.allCases.reversed() {
+            finish.needsDisplay = false
+            try press("Accent \(accent.name)", in: page.view)
+            try VoiceCheck.expect(chosen() == [accent] && app.accent == accent && Theme.accent == accent.color && finish.needsDisplay,
+                                  "\(accent.name) must be stored, shown as chosen and repaint an open toolbar")
+            let contrast = (luminance(Theme.accent) + 0.05) / (luminance(Theme.onAccent) + 0.05)
+            try VoiceCheck.expect(contrast >= 7, "Text on \(accent.name) must be easy to read, got a contrast of \(contrast)")
+        }
+        app.dock.contentView = dock
+        try press("Accent Purple", in: page.view)
+        Theme.use(.green)
+        _ = rig.app(voice: false)
+        try VoiceCheck.expect(Theme.accent == Accent.purple.color, "A new launch must start with the remembered accent")
+        rig.defaults.set("plaid", forKey: Accent.defaultsKey)
+        try VoiceCheck.expect(app.accent == .green, "An accent this version does not know must fall back to green")
+        app.chooseAccent(.green)
+    }
+
+    private static func luminance(_ color: NSColor) -> CGFloat {
+        guard let color = color.usingColorSpace(.sRGB) else { return 0 }
+        let parts = [color.redComponent, color.greenComponent, color.blueComponent].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    }
+
     static func providers(_ app: AnnotateApp) throws -> ProvidersPage {
         _ = try open(app, .providers)
         guard let page = app.settings?.page as? ProvidersPage else { throw VoiceFailure(message: "Providers did not open") }

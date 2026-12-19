@@ -2,7 +2,6 @@ import AppKit
 import QuartzCore
 
 extension Theme {
-    static let dockOn = srgb(0x3EF0B1, 0.16)
     static let dockLine = srgb(0xFFFFFF, 0.13)
     static let badge = srgb(0xFF6B4A)
     static let toolbarRed = srgb(0xFF4040)

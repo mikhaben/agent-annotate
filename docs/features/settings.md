@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `window` shows the sidebar and one section page, remembers the section and hosts dialogs over a scrim. It opens on top with the keyboard in the Space the user is in, also over a full-screen app, and then behaves as an ordinary window. ⌘W closes it.
-- `general` groups Capture (`When finished`: copy, or copy and paste into the app you were in; `Dim outside the capture`), Voice (`Provider` and `Model`, or "Voice needs a provider key." with `Open Providers`), History (`Keep sessions` for 7 or 30 days, stored as `sessionRetentionDays`, default 30) and Permissions (Screen Recording, Microphone, and Accessibility while When finished pastes, each Allowed or Not allowed with `Open System Settings`).
+- `general` groups Capture (`When finished`: copy, or copy and paste into the app you were in; `Dim outside the capture`), Voice (`Provider` and `Model`, or "Voice needs a provider key." with `Open Providers`), History (`Keep sessions` for 7 or 30 days, stored as `sessionRetentionDays`, default 30), Appearance (`Accent color`: Green, Blue, Purple, Pink or Yellow, stored as `accentColor`, default Green) and Permissions (Screen Recording, Microphone, and Accessibility while When finished pastes, each Allowed or Not allowed with `Open System Settings`).
 - `providers` lists Groq, OpenAI, ElevenLabs, Mistral, Fireworks, xAI and OpenRouter, each tagged with what it is used for. A key goes through none, typing, verifying, saved (masked), refused with the provider's reason, or unreachable. A saved key that a transcription request refused shows `Refused · 401` with `Replace` until a new key verifies. The provider verifies the key before it is stored in the Keychain under service `com.mikeben.agent-annotate`, account `<provider>-api-key`. Remove wins over a verification in flight.
 - `links` shows `agent-annotate://capture` with a copy button and the current picker shortcut.
 
@@ -21,7 +21,8 @@
 - [SettingsWindow](../../Sources/AgentAnnotateKit/SettingsWindow.swift#L90): the window, sidebar, remembered section and dialog host.
 - [AnnotateApp.showSettings](../../Sources/AgentAnnotateKit/AppSettings.swift#L10) and [WindowFront](../../Sources/AgentAnnotateKit/Environment.swift#L7): opening a section and bringing one of the app's windows to the front.
 - [makeStatusMenu](../../Sources/AgentAnnotateKit/StatusMenu.swift#L82), [openStatusMenu](../../Sources/AgentAnnotateKit/StatusMenu.swift#L69) and [MenuBarScreen](../../Sources/AgentAnnotateKit/StatusMenu.swift#L19): the menu bar menu and where it opens.
-- [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29), [PermissionRow](../../Sources/AgentAnnotateKit/SettingsPages.swift#L10) and [LinksPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L156).
+- [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29), [PermissionRow](../../Sources/AgentAnnotateKit/SettingsPages.swift#L10) and [LinksPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L160).
+- [Accent](../../Sources/AgentAnnotateKit/Accent.swift#L3) and [AccentPicker](../../Sources/AgentAnnotateKit/Accent.swift#L87): the accent colors, the theme colors made from them, the remembered choice and the swatches.
 - [Provider](../../Sources/AgentAnnotateKit/Providers.swift#L14): the provider list, key accounts, masking, voice and text models, transcriber routes and verification.
 - [ProviderKeys](../../Sources/AgentAnnotateKit/ProviderKeys.swift#L4) and [ProvidersPage](../../Sources/AgentAnnotateKit/ProvidersPage.swift#L155): key states, verification, refusals, Remove, and the Providers section.
 - [KeychainKeyStore](../../Sources/AgentAnnotateKit/Providers.swift#L164): the Keychain storage behind the `KeyStore` seam.
@@ -30,7 +31,7 @@
 
 Preconditions: `make check` builds; keys live in an in-memory store and verification is scripted, so no check reaches the Keychain or the network.
 
-- **General, Links and keys.** `--settings` drives the real pages: When finished with the Accessibility row it brings, Dim outside the capture, Keep sessions, the remembered Video mode, both Screen Recording states, the copied link, the remembered section, and each key state, including the refused reason with the key scrubbed, unreachable, masked saved keys and Remove. It places the status menu for clicks on two display layouts, under a notch display's taller bar and with stale icon positions, and opens it from the keyboard. It checks that Settings is a panel that can take the keyboard without activation, at the normal window level, and sends it typing, ⌘A, ⌘Z, ⇧⌘Z, ⌘C, ⌘X, ⌘V and ⌘W. It prints `Settings general, links, remembered section, provider keys, voice choice, window and status menu place checks passed`.
+- **General, Links and keys.** `--settings` drives the real pages: When finished with the Accessibility row it brings, Dim outside the capture, Keep sessions, each accent color with its contrast, the redrawn toolbar and the choice on the next launch, the remembered Video mode, both Screen Recording states, the copied link, the remembered section, and each key state, including the refused reason with the key scrubbed, unreachable, masked saved keys and Remove. It places the status menu for clicks on two display layouts, under a notch display's taller bar and with stale icon positions, and opens it from the keyboard. It checks that Settings is a panel that can take the keyboard without activation, at the normal window level, and sends it typing, ⌘A, ⌘Z, ⇧⌘Z, ⌘C, ⌘X, ⌘V and ⌘W. It prints `Settings general, links, remembered section, provider keys, voice choice, window and status menu place checks passed`.
 - **Remove wins.** `--voice` removes a key while its verification is held and expects nothing stored.
 - **Refused key.** `--journey` follows a 401 from transcription to `Refused · 401`, Replace and a new verified key clearing it.
 - **Renders.** `make fixture OUT=build/fixture` writes `settings-<section>.png` for every section plus the dialog and shortcut states.
@@ -40,6 +41,7 @@ Automated: `make check`; `make fixture` for the renders.
 
 ## Gotchas
 
+- The accent colors every primary button, selection, switch and the capture outline. Ink, the app icon and the red paused, muted and delete states keep their own colors.
 - `openai-api-key` is the account the earlier OpenAI-only key used, so an existing key keeps working.
 - Replacing a saved key takes Remove, then Add key, except for a refused key, which offers Replace. If the Keychain refuses Remove, the row keeps the masked key and shows the Keychain's reason.
 - The app is a menu bar accessory, so it installs a hidden main menu whose Edit menu gives text fields outside Settings, such as review's, ⌘Z, ⇧⌘Z, ⌘X, ⌘C, ⌘V and ⌘A. Dock and review shortcuts still come first because their panel handles key equivalents before the menu.

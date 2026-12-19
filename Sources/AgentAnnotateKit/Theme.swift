@@ -1,10 +1,7 @@
 import AppKit
 
 enum Theme {
-    static let accent = srgb(0x3EF0B1)
-    static let accentHover = srgb(0x5AF4BF)
     static let onAccent = srgb(0x04130D)
-    static let glow = srgb(0x3EF0B1, 0.3)
 
     static let ink = srgb(0xF4F4F1)
     static let inkSoft = srgb(0xA4A4AA)

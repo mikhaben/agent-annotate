@@ -91,6 +91,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         wantsVideo = environment.defaults.bool(forKey: Self.videoDefaultsKey)
         pickMode = Self.rememberedMode(environment.defaults)
         super.init()
+        Theme.use(accent)
         dock.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
         dock.hasShadow = true
         dock.shortcut = { [weak self] in self?.key($0) == true }

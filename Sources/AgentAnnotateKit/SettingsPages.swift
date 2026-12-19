@@ -32,6 +32,7 @@ final class GeneralPage: SettingsPage {
     let view: NSView
     let whenFinished = Dropdown("When finished")
     let dim: SwitchControl
+    let accent: AccentPicker
     let provider = Dropdown("Voice provider")
     let model = Dropdown("Voice model")
     let keep = Dropdown("Keep sessions")
@@ -47,6 +48,7 @@ final class GeneralPage: SettingsPage {
         dim = SwitchControl("Dim outside the capture", isOn: app.dimsOutside) { [weak app] on in
             app?.environment.defaults.set(on, forKey: AnnotateApp.dimDefaultsKey)
         }
+        accent = AccentPicker { [weak app] in app?.chooseAccent($0) }
         screen = PermissionRow(glyph: .display, title: "Screen Recording", url: SystemSettings.screenRecording, app: app)
         microphone = PermissionRow(glyph: .mic, title: "Microphone", url: SystemSettings.microphone, app: app)
         accessibility = PermissionRow(glyph: .accessibility, title: "Accessibility", url: SystemSettings.accessibility, app: app)
@@ -67,6 +69,7 @@ final class GeneralPage: SettingsPage {
             ]),
             group("Voice", [needsKey, providerRow, modelRow]),
             group("History", [SettingsRow(glyph: .folder, title: "Keep sessions", trailing: [keep])]),
+            group("Appearance", [SettingsRow(glyph: .palette, title: "Accent color", trailing: [accent])]),
             group("Permissions", [screen.row, microphone.row, accessibility.row]),
         ])
         whenFinished.picked = { [weak self, weak app] value in
@@ -96,6 +99,7 @@ final class GeneralPage: SettingsPage {
         let destination = app.finishDestination
         whenFinished.selection = destination.rawValue
         dim.isOn = app.dimsOutside
+        accent.show(app.accent)
         keep.selection = String(retentionDays)
         let saved = app.keys.saved
         let choice = app.voiceChoice
