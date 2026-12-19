@@ -11,6 +11,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - `transcribe` sends each take's audio with the key saved at that moment. Transcribe again, or Retry in review, resends a failed take.
 - `notes` formats the words into Capture v1 text, grouped by screenshot. Words carry no clock times: the images are the only thing a reader could match them to, and the tags already do that. The exact rules are in the [README](../../README.md).
 - `word times` come from Groq, which needs a request option, and from xAI and ElevenLabs, which send them unasked. Words the provider spelled differently in its word list are placed between their neighbours.
+- `lid` keeps Voice off while the MacBook's lid is closed and no other microphone is the Mac's input, because macOS switches its microphone off but still lists it. The picker shows Voice off with the reason and follows the lid while it is open; a capture started without the picker shows the reason above the toolbar. The remembered choice does not change, so the next capture with the lid open listens again. Closing the lid during a take ends it, keeps what was said and turns Voice off for the rest of the capture unless the user turns it on again. A Mac with no microphone is treated the same way.
 - `failures` covers a denied microphone, a missing key, a failed input and a failed transcription. A failed take stops Finish above the toolbar with the reason, `The audio is kept.`, `Transcribe again` or `Open Providers`, and `Copy without voice`; the microphone stays closed until the user acts. Provider replies are named: a refused key (401 or 403, which also marks the key `Refused · 401` in Providers and makes the picker name it), out of credit (402, or a 429 that will not clear), a rate limit with its wait, a timeout and a lost network.
 - `history` hands each take's audio, transcript, timing and screenshot to History when the session finishes, and the audio becomes the soundtrack of a video recording. Quit and keep hands over the live take's audio without waiting for its transcript.
 
@@ -23,14 +24,14 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 
 ## Where it lives
 
-- [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L80): the one serial driver that starts, gates, stops and collects takes and runs transcription.
+- [VoiceRecorder](../../Sources/AgentAnnotateKit/Voice.swift#L99): the one serial driver that starts, gates, stops and collects takes and runs transcription.
 - [VoiceMeter](../../Sources/AgentAnnotateKit/VoiceMeter.swift#L58): the bars, their range and motion, drawn as layers on the display's own clock, which stops when they rest. The engine sends one level per microphone packet, about 12 a second.
 - [VoiceProblem](../../Sources/AgentAnnotateKit/Voice.swift#L17): turns an engine failure into the message and action the toolbar shows.
 - [Provider.transcriber](../../Sources/AgentAnnotateKit/Providers.swift#L102): the Viky Engine cloud route for each provider, with compression off so the upload writes no temporary audio file. Finished takes are kept as AAC in [History](history.md), which can transcribe them again.
 - [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L76) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L56): the toolbar button, the microphone prompt and the notices that leave Voice off.
-- [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L34): closes the audio gate the moment Return, Finish or Review is accepted.
-- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L146): the failed-take notice and its actions.
+- [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L35): closes the audio gate the moment Return, Finish or Review is accepted.
+- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L148): the failed-take notice and its actions.
 - [WordTimes](../../Sources/AgentAnnotateKit/WordTimes.swift): asks for word times, reads them and matches them to the written text.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L62) and [plan](../../src/notes.rs#L61): the text format and the Rust rule that assigns timed words to screenshots.
 
@@ -39,9 +40,9 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 Preconditions: `make check` builds against the Viky Engine checkout. The voice rig in [VoiceRig.swift](../../Tests/AgentAnnotateFixture/VoiceRig.swift) feeds scripted packets through a real engine lease, with scripted transcription and an in-memory key store.
 
 - **Notes and pause.** `--voice` runs the named cases in [checkVoice](../../Tests/AgentAnnotateFixture/VoiceRegression.swift#L6). Speech injected right after Pause or after Return must not reach a take; resumed speech must. Speech across the 300-second limit must be kept whole, once and in order, with the microphone opened once, and Pause, Voice off, Return and Quit at the limit must let nothing in after the click. History must receive each take's audio, transcript, timing and screenshot.
-- **Switching.** `--toolbar` joins a recording late, leaves gaps between takes and requires the words, the soundtrack and History to keep their own times, toggles quickly, switches while paused and right before Finish, denies the microphone, refuses the key, and rebuilds the app on the same defaults to find Voice as it was left.
+- **Switching.** `--toolbar` joins a recording late, leaves gaps between takes and requires the words, the soundtrack and History to keep their own times, toggles quickly, switches while paused and right before Finish, denies the microphone, starts with the lid closed, closes it during a take and in the open picker, refuses the key, and rebuilds the app on the same defaults to find Voice as it was left.
 - **Level.** `--toolbar` steps the bars through a loud sound, its end and levels that stop coming, holds them at rest in steady rooms, requires a level from every packet, and requires the gray microphone before the first sound, while paused, after a switch, and for a microphone that stops or is muted. It also covers Reduce Motion, the accent color and the stopped clock.
-- **Failures.** `--voice` covers capture failure, a failed take with Transcribe again and Copy without voice, a take over the limit, voice-only Finish, Cancel with a failed take including while a finish waits, blank results, and short or quiet takes.
+- **Failures.** `--voice` covers capture failure, a failed take with Transcribe again and Copy without voice, a take over the limit, voice-only Finish, Cancel with a failed take including while a finish waits, blank results, and short or quiet takes. `--toolbar` requires that a take of exact silence is never uploaded and that the result says the microphone sent no sound.
 - **Provider replies.** `--journey` classifies 401, 402, 429 with and without a wait, a timeout and a lost network; finishes into out of credit and a rate limit; and follows a refused key to `Refused · 401`, Replace and the picker notice. It also checks the microphone level reaches the toolbar.
 - **Keys.** `--voice` covers a key change mid-request, a removed key failing the take while another provider has a key, Retry after adding a key, Remove beating an in-flight verification, and the shipping transcriber uploading WAV through an injected transport.
 - **Soundtrack.** `--journey` checks that takes line up with the clips; see [video](video.md).
@@ -56,6 +57,7 @@ Automated: `make check`.
 - A take whose chosen provider has no key fails and keeps its audio for Retry. It never goes to another provider with a saved key.
 - Audio after the user's click must never reach a take. Any new action that ends or pauses recording closes the gate synchronously in its click handler, before any await, the way `holdVoice` does.
 - The engine holds one capture at a time and closes the microphone before it can open again, so ending a take while the user talks loses speech. Split collected audio instead; the engine's own take limit stays off.
+- A microphone that works always has some noise, so a take in which every sample is zero means none reached the app. It is not uploaded, because providers can answer silence with invented words.
 - The parts of a long take are all transcribed once it ends, so Finish waits for them together.
 - A device change that drops audio moves everything said after it in the same take earlier by that gap.
 - A take with a pause inside has no timing, so History gets no screenshot index for it and its words form one untimed line.

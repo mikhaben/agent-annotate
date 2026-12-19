@@ -8,7 +8,7 @@ extension AnnotateApp {
 
     var listened: Bool {
         guard let voice else { return false }
-        return wantsVoice || !voice.takes.isEmpty
+        return (wantsVoice && !voice.disabled) || !voice.takes.isEmpty
     }
 
     var voiceTrouble: Notice? {
@@ -68,6 +68,8 @@ extension AnnotateApp {
                 self?.updateSession()
             }
             voiceNotice = refusal
+        } else if let problem = environment.services.microphoneProblem() {
+            voiceNotice = voiceOff(problem)
         } else {
             do {
                 let credential = try voiceCredential()

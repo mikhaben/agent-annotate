@@ -55,6 +55,8 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var voiceHeld = false
     var copyNotice: String?
     var pickerNotice: Notice?
+    var microphoneProblem: String?
+    var stopFollowingMicrophone: (@Sendable () -> Void)?
     var openedByLink = false
     var pasteTarget: PasteTarget?
     var askingDiscard = false
@@ -328,6 +330,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         voiceHeld = false
         copyNotice = nil
         pickerNotice = nil
+        leaveMicrophone()
         askingDiscard = false
         closePreview()
         sessionEvent = nil

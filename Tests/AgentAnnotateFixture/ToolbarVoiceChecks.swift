@@ -7,7 +7,9 @@ import VikyEngineCore
 extension ToolbarCheck {
     static let voiceChecks: [(String, @MainActor () async throws -> Void)] = [
         ("voice joins a recording", voiceJoins), ("voice gaps", voiceGaps), ("quick toggling", quickToggling),
-        ("voice while paused", voiceWhilePaused), ("denied microphone", deniedMicrophone), ("refused key", refusedKey),
+        ("voice while paused", voiceWhilePaused), ("denied microphone", deniedMicrophone), ("closed lid", closedLid),
+        ("lid closed mid-take", lidClosedMidTake), ("picker with the lid closed", pickerLid), ("soundless take", soundlessTake),
+        ("refused key", refusedKey),
         ("voice before Finish", voiceBeforeFinish), ("remembered voice", rememberedVoice), ("no key", noKey),
         ("keys while drawing", keysStayUnread), ("meter motion", meterMotion), ("meter range", meterRange),
         ("meter on screen", meterOnScreen), ("level of every packet", levelOfEveryPacket), ("meter tells the truth", meterTellsTheTruth),
@@ -165,6 +167,97 @@ extension ToolbarCheck {
         try await VoiceCheck.quiet()
         try VoiceCheck.expect(asking.landing != nil && rig.microphone.opened == opened, "An answer that comes after Finish must not start a take")
         asking.teardown()
+    }
+
+    private static let lidNotice = "Voice is off: the MacBook’s microphone doesn’t work while the lid is closed."
+
+    static func closedLid() async throws {
+        let rig = try VoiceRig(takes: [(speech(0.5, frequency: 0.1), 1_000)], replies: [.text("Open again.")])
+        defer { rig.finish() }
+        rig.lidClosed = true
+        let (app, session, dock, _) = try recording(rig, voice: true)
+        try await VoiceCheck.waitUntil("the closed lid is reported") { dock.noticeText == lidNotice }
+        try VoiceCheck.expect(!dock.voice.selected && rig.inputs == 0 && rig.accessRequests == 0 && session.phase == .recording,
+                              "A closed lid must leave Voice off, the microphone alone and the capture running")
+        app.handle(.voice)
+        try VoiceCheck.expect(dock.noticeText == lidNotice && !dock.voice.selected && rig.inputs == 0, "Pressing Voice must give the same answer")
+        await line(session, y: 100)
+        try await JourneyCheck.finish(app)
+        try VoiceCheck.expect(app.landing?.silence == false && rig.script.received.isEmpty, "A capture that never listened must not report silence")
+        app.teardown()
+        try VoiceCheck.expect(app.wantsVoice && rig.defaults.bool(forKey: AnnotateApp.voiceDefaultsKey), "The remembered choice must stay on")
+
+        rig.moveLid(closed: false)
+        let (next, _, opened, _) = try recording(rig, voice: nil)
+        try await VoiceCheck.waitUntil("the next session listens") { rig.microphone.isOpen && opened.voice.selected }
+        try VoiceCheck.expect(opened.noticeText == nil, "An open lid must leave no notice, got \(opened.noticeText ?? "nil")")
+        next.teardown()
+
+        rig.lidClosed = true
+        let (off, _, _, _) = try recording(rig, voice: false)
+        off.handle(.voice)
+        try VoiceCheck.expect(off.voiceNotice?.text == lidNotice && !off.wantsVoice, "A closed lid must not change a choice that was off")
+        off.teardown()
+    }
+
+    static func lidClosedMidTake() async throws {
+        let spoken = speech(0.5, frequency: 0.1)
+        let rig = try VoiceRig(takes: [(spoken, 1_000), (speech(0.5, frequency: 0.2), 9_000_000_000)],
+                               replies: [.text("Before the lid."), .text("After the lid.")])
+        defer { rig.finish() }
+        let (app, session, dock, _) = try recording(rig, voice: true)
+        await line(session, y: 100)
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        rig.microphone.report(.deviceLost(AudioDevice(id: "other", name: "Other")))
+        try await VoiceCheck.quiet()
+        try VoiceCheck.expect(rig.microphone.isOpen && dock.voice.selected, "Losing another device must not end the take")
+        rig.moveLid(closed: true)
+        try await VoiceCheck.waitUntil("the take is transcribed") { app.voice?.spoken.count == 1 }
+        try VoiceCheck.expect(!rig.microphone.isOpen && !dock.voice.selected && dock.noticeText == lidNotice && app.wantsVoice
+                              && app.voice?.takes.first?.samples.prefix(spoken.count).elementsEqual(spoken) == true,
+                              "Closing the lid must keep what was said, turn Voice off and say why, got \(dock.noticeText ?? "nil")")
+        rig.moveLid(closed: false)
+        app.handle(.voice)
+        try await VoiceCheck.waitUntil("Voice starts again") { rig.microphone.opened == 2 && dock.voice.selected }
+        try await JourneyCheck.finish(app)
+        try VoiceCheck.expect(VoiceCheck.copiedText(rig)?.contains("Before the lid.") == true
+                              && VoiceCheck.copiedText(rig)?.contains("After the lid.") == true, "Finish must copy both takes")
+        app.teardown()
+    }
+
+    static func pickerLid() async throws {
+        let rig = try VoiceRig()
+        defer { rig.finish() }
+        rig.lidClosed = true
+        let app = rig.app(voice: true)
+        app.openPicker()
+        defer { app.teardown() }
+        try VoiceCheck.expect(app.picker?.voice.selected == false && app.pickerNotice?.text == lidNotice && app.wantsVoice,
+                              "The picker must show Voice off with the reason and keep the choice")
+        app.toggleVoice()
+        try VoiceCheck.expect(app.wantsVoice && app.picker?.voice.selected == false, "Pressing Voice with the lid closed must not change the choice")
+        rig.moveLid(closed: false)
+        try VoiceCheck.expect(app.picker?.voice.selected == true && app.pickerNotice == nil, "Opening the lid must turn Voice on in the open picker")
+        rig.moveLid(closed: true)
+        try VoiceCheck.expect(app.picker?.voice.selected == false && app.pickerNotice?.text == lidNotice, "Closing it must turn Voice off again")
+        app.start(Pick(target: .display(1, region: nil), frame: CGRect(x: 0, y: 0, width: 800, height: 600), mode: .screen, label: "Screen"), remembers: false)
+        guard let dock = app.recording else { throw VoiceFailure(message: "The recording toolbar must show") }
+        try await VoiceCheck.waitUntil("Voice is off in the recording") { app.voice?.disabled == true }
+        try VoiceCheck.expect(dock.noticeText == nil && !dock.voice.selected && rig.lidWatchers.isEmpty,
+                              "The recording must not repeat what the picker said, got \(dock.noticeText ?? "nil")")
+    }
+
+    static func soundlessTake() async throws {
+        let rig = try VoiceRig(takes: [([Float](repeating: 0, count: 16_000), 1_000)], replies: [.text("Invented words.")])
+        defer { rig.finish() }
+        let (app, session, _, _) = try recording(rig, voice: true)
+        await line(session, y: 100)
+        try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
+        try await JourneyCheck.finish(app)
+        try VoiceCheck.expect(rig.script.received.isEmpty && VoiceCheck.copiedText(rig)?.contains("Invented") != true
+                              && app.landingNotice?.detail?.contains("The microphone sent no sound.") == true,
+                              "Exact silence must not be uploaded, and the result must say so, got \(app.landingNotice?.detail ?? "nil")")
+        app.teardown()
     }
 
     static func rememberedVoice() async throws {

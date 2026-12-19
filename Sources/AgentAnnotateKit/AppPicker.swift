@@ -41,6 +41,8 @@ extension AnnotateApp {
                             toggleVoice: { [weak self] in self?.toggleVoice() },
                             cancel: { [weak self] in self?.teardown() })
         pickerNotice = voiceRefusalNotice
+        stopFollowingMicrophone = environment.services.followMicrophone { [weak self] in self?.checkMicrophone() }
+        checkMicrophone()
         updatePicker()
         showPicker()
     }
@@ -230,10 +232,33 @@ extension AnnotateApp {
         return refusal
     }
 
+    func checkMicrophone() {
+        let problem = wantsVoice && voiceAvailable ? environment.services.microphoneProblem() : nil
+        guard problem != microphoneProblem else { return }
+        microphoneProblem = problem
+        pickerNotice = problem.map(pickerVoiceOff) ?? voiceRefusalNotice
+        updatePicker()
+    }
+
+    func leaveMicrophone() {
+        stopFollowingMicrophone?()
+        stopFollowingMicrophone = nil
+        microphoneProblem = nil
+    }
+
+    private func pickerVoiceOff(_ problem: String) -> Notice {
+        var notice = voiceOff(problem)
+        notice.close = { [weak self] in
+            self?.pickerNotice = nil
+            self?.updatePicker()
+        }
+        return notice
+    }
+
     func updatePicker() {
         guard let picker else { return }
         let notice = lostTarget.map { Notice(text: "\($0) closed.", detail: "Choose another window.", kind: .alert) } ?? pickerNotice
-        picker.update(mode: pickMode, recordsVideo: wantsVideo, recordsVoice: wantsVoice && voiceAvailable,
+        picker.update(mode: pickMode, recordsVideo: wantsVideo, recordsVoice: wantsVoice && voiceAvailable && microphoneProblem == nil,
                       voiceAvailable: voiceAvailable, notice: notice)
         if dock.isVisible, dock.contentView === picker.view { place(picker.view) }
     }
@@ -285,7 +310,7 @@ extension AnnotateApp {
     }
 
     func toggleVoice() {
-        if wantsVoice {
+        if wantsVoice, microphoneProblem == nil {
             setVoice(false)
             return
         }
@@ -296,6 +321,12 @@ extension AnnotateApp {
         }
         if let refusal = voiceRefusalNoticeFor(voiceChoice.provider) {
             pickerNotice = refusal
+            updatePicker()
+            return
+        }
+        microphoneProblem = environment.services.microphoneProblem()
+        if let microphoneProblem {
+            pickerNotice = pickerVoiceOff(microphoneProblem)
             updatePicker()
             return
         }

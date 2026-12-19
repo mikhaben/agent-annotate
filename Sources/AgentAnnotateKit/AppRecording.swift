@@ -5,6 +5,8 @@ extension AnnotateApp {
         dim = handOverSelection(to: target)
         picker = nil
         pickerNotice = nil
+        closedVoiceFailure = microphoneProblem.map { voiceOff($0).text }
+        leaveMicrophone()
         opening = false
         self.video = video
         if let display = display(at: CGPoint(x: frame.midX, y: frame.midY)) { anchor = display }

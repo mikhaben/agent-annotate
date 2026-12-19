@@ -35,6 +35,7 @@ final class ScriptedMicrophone: Sendable {
         var holdingStop = false
         var stopRequests = 0
         var stopWaiters: [CheckedContinuation<Void, Never>] = []
+        var observer: AudioDeviceEventRecipient?
     }
 
     private let state: Mutex<State>
@@ -80,6 +81,10 @@ final class ScriptedMicrophone: Sendable {
         }
     }
 
+    func report(_ event: AudioDeviceEvent) {
+        state.withLock { $0.observer }?()?(event)
+    }
+
     func disconnect() {
         state.withLock { $0.live.take() }?.finish(throwing: Self.failure("the scripted microphone disconnected"))
     }
@@ -87,7 +92,10 @@ final class ScriptedMicrophone: Sendable {
     func makeSource() -> InputPacketSource {
         InputPacketSource(
             devices: { () async throws(EngineFailure) in [] },
-            observeDevices: { _ in return {} },
+            observeDevices: { recipient in
+                self.state.withLock { $0.observer = recipient }
+                return { self.state.withLock { $0.observer = nil } }
+            },
             route: { _ throws(EngineFailure) in
                 InputPacketSource.Route(deviceUID: "scripted") { _ throws(EngineFailure) in try await self.open() }
             },
@@ -283,6 +291,9 @@ final class VoiceRig {
     let defaults: UserDefaults
     let suite = "agent-annotate-fixture-\(UUID().uuidString)"
     var access = true
+    var lidClosed = false
+    private(set) var lidWatchers: [Int: @MainActor () -> Void] = [:]
+    private var lidWatches = 0
     var screenAccess = true
     var windows: [WindowChoice] = []
     var targetFrame: ((CaptureTarget) throws -> CGRect)?
@@ -416,6 +427,12 @@ final class VoiceRig {
         for waiter in waiting { waiter.resume() }
     }
 
+    func moveLid(closed: Bool) {
+        lidClosed = closed
+        microphone.report(closed ? .deviceLost(AudioDevice(id: "scripted", name: "Scripted")) : .devicesChanged)
+        for changed in lidWatchers.values { changed() }
+    }
+
     func app(voice: Bool?, presentDock: @escaping (OverlayPanel, Bool) -> Void = { _, _ in }) -> AnnotateApp {
         if let voice { defaults.set(voice, forKey: AnnotateApp.voiceDefaultsKey) }
         var services = VoiceServices(
@@ -435,7 +452,16 @@ final class VoiceRig {
                 choices.append(choice)
                 return transcriber?(key) ?? ScriptedTranscriber(script: script)
             },
-            captureClock: { [microphone] in microphone.now })
+            captureClock: { [microphone] in microphone.now },
+            microphoneProblem: { [unowned self] in
+                lidClosed ? VoiceServices.problem(BuiltInMicrophone.lidClosedFailure) : nil
+            },
+            followMicrophone: { [unowned self] changed in
+                lidWatches += 1
+                let id = lidWatches
+                lidWatchers[id] = changed
+                return { [weak self] in MainActor.assumeIsolated { self?.lidWatchers[id] = nil } }
+            })
         if let maxTakeSeconds { services.maxTakeSeconds = maxTakeSeconds }
         let environment = AppEnvironment(keys: keys, verify: { [unowned self] provider, key in
             if holdingVerification { await withCheckedContinuation { verifyWaiters.append($0) } }

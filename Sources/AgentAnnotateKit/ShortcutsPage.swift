@@ -147,7 +147,7 @@ final class ShortcutRow {
         reset.alphaValue = 0.6
         remove.alphaValue = 0.6
         view = SettingsRow(glyph: command.glyph, title: command.name, detail: command.hint ?? Self.failure,
-                           trailing: [hint, reassign, reset, field, remove],
+                           trailing: [hint, reassign, field, reset, remove],
                            padding: NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 10))
         view.content.spacing = 8
         view.identifier = NSUserInterfaceItemIdentifier("shortcut \(command.rawValue)")

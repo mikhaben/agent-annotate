@@ -13,6 +13,7 @@ struct Landing {
     var movie: URL?
     var movieError: String?
     var silence = false
+    var soundless = false
     var saving = false
     var slowSave = false
 
@@ -88,7 +89,7 @@ extension AnnotateApp {
             let marked = try session.markedExport()
             let export = voiceless ? CaptureExport(text: session.text, images: marked.images) : marked
             guard !export.isEmpty || video?.clipsAvailable == true else {
-                copyNotice = listened ? "No speech heard" : "Nothing captured yet"
+                copyNotice = !listened ? "Nothing captured yet" : voice?.soundless == true ? "The microphone sent no sound" : "No speech heard"
                 declineFinish()
                 releaseVoice()
                 return
@@ -162,7 +163,8 @@ extension AnnotateApp {
         let target = pasteTarget
         landingJob = Task { [weak self, weak session] in
             guard let self, let session else { return }
-            var landing = Landing(export: export, finished: finishedSession(export), silence: silence)
+            var landing = Landing(export: export, finished: finishedSession(export), silence: silence,
+                                  soundless: voice?.soundless == true)
             if !export.isEmpty {
                 landing.copied = export.copy(to: pasteboard())
                 landing.clipboardFailed = !landing.copied
@@ -300,7 +302,7 @@ extension AnnotateApp {
     var landingNotice: Notice? {
         guard let landing else { return nil }
         var details: [String] = []
-        if landing.silence { details.append("No speech was heard in this take.") }
+        if landing.silence { details.append(landing.soundless ? "The microphone sent no sound." : "No speech was heard in this take.") }
         if landing.needsAccessibility { details.append("Paste back needs Accessibility.") }
         if let problem = landing.pasteProblem { details.append(problem) }
         if landing.clipboardFailed, landing.archiveError == nil, !landing.saving { details.append("The session is saved in History.") }

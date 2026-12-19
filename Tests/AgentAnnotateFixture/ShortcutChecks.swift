@@ -147,9 +147,10 @@ extension AnnotateApp {
         for command in Command.allCases {
             let row = try ShortcutCheck.row(page, command)
             guard command.standard != nil else { continue }
-            let gap = row.remove.frame.minX - row.field.frame.maxX
-            try VoiceCheck.expect(row.reset.isHidden == (command != .open) && !row.remove.isHidden && gap >= 0 && gap <= 9,
-                                  "\(command.name) must offer reset only when changed, with × next to the key, gap \(gap)")
+            let shown = [row.field, row.reset, row.remove].filter { !$0.isHidden }
+            let gaps = zip(shown, shown.dropFirst()).map { $1.frame.minX - $0.frame.maxX }
+            try VoiceCheck.expect(row.reset.isHidden == (command != .open) && !row.remove.isHidden && gaps.allSatisfy { (0...9).contains($0) },
+                                  "\(command.name) must read key, reset when changed, then ×, gaps \(gaps)")
         }
         try VoiceCheck.expect(["Capture", "Tools", "Edit", "Session"].allSatisfy { SettingsCheck.shows($0, in: page.view) },
                               "Shortcuts must group rows as Capture, Tools, Edit and Session")

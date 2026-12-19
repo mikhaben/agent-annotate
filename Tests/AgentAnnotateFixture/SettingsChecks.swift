@@ -1,5 +1,6 @@
 @testable import AgentAnnotateKit
 import AppKit
+import VikyEngineAppleAudio
 
 @MainActor
 enum SettingsCheck {
@@ -279,6 +280,10 @@ extension AnnotateApp {
         shortcuts.record(try ShortcutCheck.event(0, "a"))
         try SettingsCheck.render(app, .shortcuts, to: directory, name: "shortcut-conflict")
         shortcuts.stop()
+        shortcuts.start(.pen)
+        shortcuts.record(try ShortcutCheck.event(40, "k"))
+        try SettingsCheck.render(app, .shortcuts, to: directory, name: "shortcut-changed")
+        shortcuts.reset(.pen)
         app.settings?.window.close()
         try await exportDockStates(directory)
         try exportSelection(directory)
@@ -344,6 +349,10 @@ extension AnnotateApp {
                        notice: Notice(text: "OpenAI refused the key: 401.", detail: "Voice is off.", kind: .alert,
                                       actions: [action("Open Providers", .primary)], close: {}))
         try place(refused.view, in: frame, to: directory + "/dock-picker-voice-error.png")
+        refused.update(mode: .window, recordsVideo: false, recordsVoice: false, voiceAvailable: true,
+                       notice: Notice(text: "Voice is off: " + VoiceServices.problem(BuiltInMicrophone.lidClosedFailure), kind: .alert,
+                                      close: {}))
+        try place(refused.view, in: frame, to: directory + "/dock-picker-lid-closed.png")
         try session.review()
         let review = ReviewDock(session: session, resume: {}, discard: {}, captureClean: {}, copyCapture: {}, retryVoice: {})
         review.setVoice(notes: VoiceCheck.notes("Fix the header.\n[2] And the footer."), transcribing: false, failure: nil,

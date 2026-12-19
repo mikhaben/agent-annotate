@@ -55,6 +55,8 @@ struct VoiceServices {
     var makeTranscriber: (VoiceChoice, String) -> any STTEngine
     var captureClock: () -> UInt64
     var microphoneUndecided: () -> Bool = { false }
+    var microphoneProblem: () -> String? = { nil }
+    var followMicrophone: (@escaping @MainActor () -> Void) -> (@Sendable () -> Void) = { _ in {} }
     var maxTakeSeconds = SessionPolicy().maxTakeSeconds
 
     static var live: VoiceServices {
@@ -72,7 +74,24 @@ struct VoiceServices {
         },
         makeTranscriber: { $0.provider.transcriber(model: $0.model, apiKey: $1) },
         captureClock: { AppleAudioInput.captureClockNanoseconds },
-        microphoneUndecided: { AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined })
+        microphoneUndecided: { AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined },
+        microphoneProblem: {
+            do throws(EngineFailure) {
+                _ = try AppleAudioInput().resolveInputDevice(.systemDefault)
+                return nil
+            } catch {
+                return problem(error)
+            }
+        },
+        followMicrophone: { changed in BuiltInMicrophone.observeLid { Task { @MainActor in changed() } } })
+    }
+
+    nonisolated static func problem(_ failure: EngineFailure) -> String {
+        switch failure.code {
+        case BuiltInMicrophone.lidClosedFailure.code: "the MacBook’s microphone doesn’t work while the lid is closed."
+        case "no-input-device": "no microphone is connected."
+        default: failure.message
+        }
     }
 }
 
@@ -101,6 +120,7 @@ final class VoiceRecorder {
         var cutoff: UInt64?
         var result: SpokenTake?
         var transcript: String?
+        var soundless = false
         var job: Task<Void, Never>?
 
         var stretches: [VoiceStretch] {
@@ -163,6 +183,10 @@ final class VoiceRecorder {
 
     var spoken: [SpokenTake] {
         takes.compactMap { $0.state == .done ? $0.result : nil }
+    }
+
+    var soundless: Bool {
+        !takes.isEmpty && takes.allSatisfy(\.soundless)
     }
 
     var isPending: Bool {
@@ -336,6 +360,10 @@ final class VoiceRecorder {
     }
 
     private func startTake() async {
+        if let problem = services.microphoneProblem() {
+            stopVoice("Voice is off: \(problem)")
+            return
+        }
         if engine == nil {
             guard await prepare() else { return }
         }
@@ -431,6 +459,11 @@ final class VoiceRecorder {
         if samples.count < VoiceAudio.minimumUploadSamples {
             takes.removeAll { $0 === take }
         } else {
+            guard samples.contains(where: { $0 != 0 }) else {
+                take.soundless = true
+                take.state = .done
+                return
+            }
             take.samples = samples
             let parts = parts(of: take)
             if let index = takes.firstIndex(where: { $0 === take }) { takes.replaceSubrange(index...index, with: parts) }
@@ -549,6 +582,10 @@ final class VoiceRecorder {
             terminals[turn] = .failed(failure.message)
         case let .capabilityMissing(module, command):
             missing = "\(module.rawValue) for \(command)"
+        case .inputDeviceEvent:
+            guard let live, !live.ending, let problem = services.microphoneProblem() else { return }
+            live.ending = true
+            stopVoice("Voice is off: \(problem)")
         case let .audioLevel(rms, _, .capture):
             hear(rms)
             return
