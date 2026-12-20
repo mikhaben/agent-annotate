@@ -22,12 +22,12 @@ bundle: app-binary $(ICON) Sources/Info.plist
 
 icon: $(ICON)
 
-$(ICON): assets/app-icon.svg
+$(ICON): assets/app-icon.png Makefile
 	rm -rf build/AppIcon.iconset
 	mkdir -p build/AppIcon.iconset
 	for size in 16 32 128 256 512; do \
-		sips -s format png -z $$size $$size assets/app-icon.svg --out build/AppIcon.iconset/icon_$${size}x$${size}.png > /dev/null || exit 1; \
-		sips -s format png -z $$((size * 2)) $$((size * 2)) assets/app-icon.svg --out build/AppIcon.iconset/icon_$${size}x$${size}@2x.png > /dev/null || exit 1; \
+		sips -s format png -z $$size $$size "$<" --out build/AppIcon.iconset/icon_$${size}x$${size}.png > /dev/null || exit 1; \
+		sips -s format png -z $$((size * 2)) $$((size * 2)) "$<" --out build/AppIcon.iconset/icon_$${size}x$${size}@2x.png > /dev/null || exit 1; \
 	done
 	iconutil -c icns build/AppIcon.iconset -o $(ICON)
 

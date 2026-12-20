@@ -76,4 +76,4 @@ Open a pull request to `main`, and run `make check` before you do. `make source-
 
 ## License
 
-Annotate is available under the [MIT license](LICENSE). The app and menu bar icons use [Lucide](https://lucide.dev) icons under the [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
+Annotate is available under the [MIT license](LICENSE).
