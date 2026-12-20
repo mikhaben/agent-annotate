@@ -259,6 +259,7 @@ final class VoiceRecorder {
         }
         missing = nil
         heardSound = false
+        stopWatchingForSound()
         wake()
         changed?()
     }

@@ -95,7 +95,7 @@ These need the owner's machine, accounts or permissions. Agents do not run them.
 - Opening `agent-annotate://capture` through LaunchServices with the app quit and while it runs.
 - Signing with the Apple Development identity.
 - The real microphone and its permission prompt, including denial, and the prompt that the toolbar's Voice button brings up mid-recording with nothing of Annotate's over it.
-- The lid, on an external display with no headphones: Voice off with the reason while it is closed, what was said before closing it mid-take, and Voice on again in the next capture after opening it.
+- The lid, on an external display with no other wired microphone: Voice off with the reason while it is closed, what was said before closing it mid-take, and Voice on again in the next capture after opening it. With a USB microphone connected, Voice stays on and the take continues on it.
 - How motion looks: marks, the laser, the screenshot flash, notices, the toolbar and the preview growing out of its thumbnail, at 60 and 120 Hz or more, and again with Reduce Motion on.
 - Fading marks and the flash absent from real screenshots and from the video.
 - Closing the preview with a click in another app and in Annotate's own toolbar.
