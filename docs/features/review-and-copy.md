@@ -20,7 +20,7 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 ## Where it lives
 
 - [AnnotateApp.finish](../../Sources/AgentAnnotateKit/AppFinish.swift#L46) and [land](../../Sources/AgentAnnotateKit/AppFinish.swift#L149): waiting, the clipboard write, paste back and the result.
-- [finishAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L4), [showAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L14) and [pasteLanded](../../Sources/AgentAnnotateKit/FinishAside.swift#L51): the pill while Finish waits, `Back to capture` and the later paste.
+- [finishAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L4), [showAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L14) and [pasteLanded](../../Sources/AgentAnnotateKit/FinishAside.swift#L50): the pill while Finish waits, `Back to capture` and the later paste.
 - [whenExportIsReady](../../Sources/AgentAnnotateKit/AppExport.swift#L4): Finish, review and the viewer wait here until every marked image is made.
 - [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L212): the History save after the clipboard, its slow notice and its failure.
 - [FinishedSession](../../Sources/AgentAnnotateKit/FinishedSession.swift#L3) and [SessionArchive](../../Sources/AgentAnnotateKit/FinishedSession.swift#L28): what History receives.
