@@ -16,6 +16,7 @@ struct Landing {
     var soundless = false
     var saving = false
     var slowSave = false
+    var pasteLater: PasteTarget?
 
     var warns: Bool {
         clipboardFailed || pasteProblem != nil || needsAccessibility || archiveError != nil || movieError != nil || silence
@@ -98,6 +99,7 @@ extension AnnotateApp {
             land(export, voiceless: voiceless)
         } catch {
             declineFinish()
+            returnToCapture()
             releaseVoice()
             alert(error)
         }
@@ -112,6 +114,7 @@ extension AnnotateApp {
             self.finish()
         }
         voiceHeld = false
+        finishAside()
         updateSession()
     }
 
@@ -121,6 +124,7 @@ extension AnnotateApp {
             landingJob = nil
             guard failure == nil, dock.attachedSheet == nil else {
                 declineFinish()
+                returnToCapture()
                 releaseVoice()
                 if let failure { alert(failure) }
                 return
@@ -144,13 +148,17 @@ extension AnnotateApp {
 
     func land(_ export: CaptureExport, voiceless: Bool) {
         guard let session else { return }
+        let aside = finishingAside
+        finishingAside = false
         holdVoice()
         stopStretch()
         pauseVideo()
         resultTimer?.cancel()
         if session.phase != .review {
             do { try session.review(images: export.images) } catch {
+                finishingAside = aside
                 declineFinish()
+                returnToCapture()
                 releaseVoice()
                 alert(error)
                 return
@@ -171,7 +179,9 @@ extension AnnotateApp {
                 await Task.yield()
             }
             if landing.copied, destination == .paste {
-                if let target {
+                if let target, aside, environment.frontmostApp()?.pid != target.pid {
+                    landing.pasteLater = target
+                } else if let target {
                     leaveDock()
                     switch await environment.pasteBack(target) {
                     case .pasted: landing.pasted = target.name
@@ -186,7 +196,7 @@ extension AnnotateApp {
             landing.saving = true
             self.landing = landing
             refreshLanding()
-            if !askingQuit { presentDock(dock, landing.pasted == nil) }
+            if !askingQuit { presentDock(dock, landing.pasted == nil && !aside) }
             updateSession()
             await Task.yield()
             guard !Task.isCancelled else { return }
@@ -310,6 +320,9 @@ extension AnnotateApp {
         if let error = landing.archiveError { details.append("Not saved to History: \(error)") }
         if landing.slowSave { details.append("Saving to History…") }
         var actions: [NoticeAction] = []
+        if let target = landing.pasteLater {
+            actions.append(NoticeAction(title: "Paste into \(target.name)", style: .primary) { [weak self] in self?.pasteLanded() })
+        }
         if landing.needsAccessibility {
             actions.append(NoticeAction(title: "Allow paste back") { [weak self] in
                 if let url = SystemSettings.accessibility { self?.environment.openURL(url) }
@@ -349,7 +362,7 @@ extension AnnotateApp {
         pill.show(notice)
         place(pill, key: focus)
         resultTimer?.cancel()
-        if landing?.warns == false, landing?.saving == false {
+        if landing?.warns == false, landing?.saving == false, landing?.pasteLater == nil {
             resultTimer = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
                 self?.dismissLanding()
@@ -392,7 +405,7 @@ extension AnnotateApp {
         presentReview(session)
     }
 
-    func presentReview(_ session: CaptureSession) {
+    func presentReview(_ session: CaptureSession, focus: Bool = true) {
         let review = ReviewDock(session: session,
                                 resume: { [weak self] in self?.resume() },
                                 discard: { [weak self] in self?.discardFromReview() },
@@ -402,7 +415,7 @@ extension AnnotateApp {
         showNotes(in: review)
         if landing == nil, let videoExportMessage { review.showMessage(videoExportMessage) }
         self.review = review
-        place(review.view, key: true)
+        place(review.view, key: focus)
     }
 
     var reviewPutsWorkAtRisk: Bool {
@@ -466,7 +479,9 @@ extension AnnotateApp {
                 return
             }
             voiceHeld = false
-            presentReview(session)
+            let focus = !finishingAside
+            finishingAside = false
+            presentReview(session, focus: focus)
         } catch {
             releaseVoice()
             alert(error)

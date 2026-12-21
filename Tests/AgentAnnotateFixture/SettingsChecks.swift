@@ -325,6 +325,10 @@ extension AnnotateApp {
             try place(dock.view, in: frame, to: directory + "/dock-\(name).png")
         }
         let results: [(String, Notice)] = [
+            ("transcribing", Notice(text: "Transcribing…", kind: .working)),
+            ("paste-later", Notice(text: "Copied 2 screenshots and notes", kind: .done,
+                                   actions: [action("Paste into Terminal", .primary), action("Review", .plain),
+                                             action("History", .plain)], close: {})),
             ("copied", Notice(text: "Copied 2 screenshots and notes", kind: .done,
                               actions: [action("Review", .plain), action("History", .plain)], close: {})),
             ("pasted", Notice(text: "Pasted 2 screenshots and notes into Notes", kind: .done,

@@ -13,7 +13,7 @@ extension AnnotateApp {
             ("provider errors", JourneyCheck.providerErrors), ("finish errors", JourneyCheck.finishErrors),
             ("refused key", JourneyCheck.refusedKey), ("toolbar", JourneyCheck.toolbar),
             ("level meter", JourneyCheck.levelMeter),
-        ] + JourneyCheck.quitChecks + JourneyCheck.focusChecks + JourneyCheck.videoChecks
+        ] + JourneyCheck.quitChecks + JourneyCheck.focusChecks + JourneyCheck.asideChecks + JourneyCheck.videoChecks
         for (name, check) in checks {
             do { try await check() } catch { failures.append("\(name): \(error.localizedDescription)") }
         }

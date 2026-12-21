@@ -66,6 +66,7 @@ extension AnnotateApp {
             recording.update(session, state: dockState)
             if dock.contentView === recording.view { place(recording.view) }
         }
+        showAside()
         if session.phase == .review {
             review?.update()
             if let review { showNotes(in: review) }
@@ -81,7 +82,7 @@ extension AnnotateApp {
 
     func updateDim() {
         guard let session, let dim else { return }
-        guard !askingQuit, !steppedAside else {
+        guard !askingQuit, !steppedAside, !finishingAside else {
             dim.hide()
             return
         }
@@ -167,7 +168,7 @@ extension AnnotateApp {
     }
 
     func handle(_ action: DockAction) {
-        guard let session else { return }
+        guard let session, !finishingAside else { return }
         if askingDiscard {
             keepSession()
             return

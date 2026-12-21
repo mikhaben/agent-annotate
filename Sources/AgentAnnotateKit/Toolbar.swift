@@ -174,7 +174,7 @@ struct NoticeAction {
 }
 
 struct Notice {
-    enum Kind { case alert, info, done }
+    enum Kind { case alert, info, done, working }
 
     var text: String
     var detail: String?
@@ -195,6 +195,7 @@ final class NoticePill: NSView {
     private(set) var kind = Kind.info
     private(set) var shown: Notice?
     private let icon = GlyphView(.alert, side: 16, color: Theme.attentionInk)
+    private let spinner = SpinnerView(color: Theme.ink)
     private let buttons = NSStackView()
     private let row: NSStackView
     private lazy var fader = Fader(self)
@@ -204,7 +205,7 @@ final class NoticePill: NSView {
     }
 
     init() {
-        row = stack([icon, label, buttons], spacing: 9)
+        row = stack([icon, spinner, label, buttons], spacing: 9)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         label.font = Theme.font(Theme.textSize - 1, .semibold)
@@ -213,6 +214,7 @@ final class NoticePill: NSView {
         label.setAccessibilityIdentifier("Voice status")
         buttons.spacing = 6
         buttons.isHidden = true
+        spinner.isHidden = true
         pin(Frost(row, radius: Theme.noticeRadius, insets: NSEdgeInsets(top: 7, left: 16, bottom: 7, right: 8)), inside: self)
         heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         row.setHuggingPriority(.defaultHigh, for: .horizontal)
@@ -251,7 +253,8 @@ final class NoticePill: NSView {
         let rich = NSMutableAttributedString(string: notice.text, attributes: main)
         if let detail = notice.detail { rich.append(NSAttributedString(string: " " + detail, attributes: soft)) }
         label.attributedStringValue = rich
-        icon.isHidden = notice.kind == .info
+        icon.isHidden = notice.kind == .info || notice.kind == .working
+        spinner.isHidden = notice.kind != .working
         icon.glyph = notice.kind == .done ? .check : .alert
         icon.color = notice.kind == .done ? Theme.accent : Theme.attentionInk
         for view in buttons.arrangedSubviews { view.removeFromSuperview() }

@@ -45,6 +45,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var closedVoiceFailure: String?
     var microphoneAsk: Task<Void, Never>?
     var steppedAside = false
+    var finishingAside = false
     var pendingVoice = false
     lazy var keys = makeKeys()
     lazy var transformer = makeTransformer()
@@ -203,6 +204,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
             return true
         }
         if keepingForQuit { return true }
+        if finishingAside { return false }
         if landing != nil, review == nil {
             if bare, code == UInt16(kVK_Escape) {
                 dismissLanding()
@@ -327,6 +329,7 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
         microphoneAsk?.cancel()
         microphoneAsk = nil
         steppedAside = false
+        finishingAside = false
         voiceHeld = false
         copyNotice = nil
         pickerNotice = nil

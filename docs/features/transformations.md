@@ -13,7 +13,7 @@ A user keeps an ordered list of instructions, such as "Fix grammar" or "Translat
 ## How a user gets there
 
 - `Settings… ⌘,` → Transformations: `Add transformation`, row controls `Edit transformation N`, `Run earlier`, `Run later`, `Delete transformation N` and `Model for transformation N`. A row whose provider has no key is ringed and reads "Key removed".
-- Finish waits while steps run, with a spinner on the button and **Transforming…** in its tooltip.
+- Finish waits while steps run, with the capture off the screen and **Transforming…** in a pill.
 - Review shows the transformed notes, or the failure with `Retry` and the untransformed notes. `Copy` in review copies what review shows.
 - In [History](history.md), `Transcribe again` offers `Transcribe and transform`, and a session page switches between `Original` and `Transformed`.
 
