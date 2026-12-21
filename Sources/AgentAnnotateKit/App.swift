@@ -71,6 +71,8 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     var ticker: Task<Void, Never>?
     var spaceHeld = false
     var spaceWatch: Task<Void, Never>?
+    var stopFollowingClicks: (() -> Void)?
+    var keyboardReturn: Task<Void, Never>?
     var quitReply: ((Bool) -> Void)?
     var askingQuit = false
     var keepingForQuit = false
@@ -309,6 +311,10 @@ public final class AnnotateApp: NSObject, NSApplicationDelegate {
     }
 
     func teardown() {
+        stopFollowingClicks?()
+        stopFollowingClicks = nil
+        keyboardReturn?.cancel()
+        keyboardReturn = nil
         prepare?.cancel()
         pendingCopy?.cancel()
         pendingCopy = nil

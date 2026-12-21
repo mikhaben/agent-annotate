@@ -304,6 +304,8 @@ final class VoiceRig {
     var opened: [URL] = []
     let archive = RecordedArchive()
     var accessibility = false
+    var clickElsewhere: (@MainActor () -> Void)?
+    var typingInFrontApp = false
     var frontmost: PasteTarget? = PasteTarget(pid: 4242, name: "Notes")
     var pasteOutcome = PasteOutcome.pasted
     var pastes: [PasteTarget] = []
@@ -496,7 +498,11 @@ final class VoiceRig {
                quitAsked?()
                return quitChoice
            }, hotKeys: hotKeys, archive: store ?? archive,
-           reveal: { [unowned self] in revealed += $0 })
+           reveal: { [unowned self] in revealed += $0 },
+           clicksElsewhere: { [unowned self] clicked in
+               clickElsewhere = clicked
+               return { [weak self] in self?.clickElsewhere = nil }
+           }, typingInFrontApp: { [unowned self] in typingInFrontApp })
         return AnnotateApp(pasteboard: { [unowned self] in
                                copying?()
                                return refusesClipboard ? refusingBoard : pasteboard

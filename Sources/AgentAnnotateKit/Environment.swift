@@ -57,6 +57,8 @@ struct AppEnvironment {
     var hotKeys: any HotKeys
     var archive: any SessionArchive
     var reveal: ([URL]) -> Void
+    var clicksElsewhere: (@escaping @MainActor () -> Void) -> @MainActor () -> Void
+    var typingInFrontApp: () -> Bool
 
     static var live: AppEnvironment {
         AppEnvironment(
@@ -87,6 +89,13 @@ struct AppEnvironment {
             askQuit: { LivePaste.askQuit($0, $1) },
             hotKeys: CarbonHotKeys(),
             archive: SessionStore.live(),
-            reveal: { NSWorkspace.shared.activateFileViewerSelecting($0) })
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting($0) },
+            clicksElsewhere: { clicked in
+                let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .rightMouseUp, .otherMouseUp]) { _ in
+                    MainActor.assumeIsolated { clicked() }
+                }
+                return { monitor.map(NSEvent.removeMonitor) }
+            },
+            typingInFrontApp: { FocusedInput.isText() })
     }
 }

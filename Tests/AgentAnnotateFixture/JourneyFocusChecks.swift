@@ -5,7 +5,7 @@ import AppKit
 extension JourneyCheck {
     static let focusChecks: [(String, @MainActor () async throws -> Void)] = [
         ("result focus", resultFocus), ("settings pause", settingsPause), ("double failure", doubleFailure),
-        ("display change dim", displayChangeDim), ("menu bar", menuBar), ("mock details", mockDetails),
+        ("keyboard after Use the app", keyboardAfterUsingTheApp), ("display change dim", displayChangeDim), ("menu bar", menuBar), ("mock details", mockDetails),
     ]
 
     static func resultFocus() async throws {
@@ -40,6 +40,38 @@ extension JourneyCheck {
         try await VoiceCheck.waitUntil("the save ends") { copied.landingJob == nil }
         try VoiceCheck.expect(focused == [true], "A copied result takes the keyboard once, got \(focused)")
         copied.teardown()
+    }
+
+    static func keyboardAfterUsingTheApp() async throws {
+        let rig = try VoiceRig(key: nil)
+        defer { rig.finish() }
+        var focused: [Bool] = []
+        let app = rig.app(voice: false) { _, key in focused.append(key) }
+        let session = try rig.session()
+        _ = app.attachVoiceFixture(session)
+        app.followPassedClicks()
+        app.handle(.tool(nil))
+        let click = try unwrap(rig.clickElsewhere)
+        for typing in [true, false] {
+            rig.typingInFrontApp = typing
+            focused = []
+            click()
+            try await Task.sleep(for: AnnotateApp.clickSettles + .milliseconds(200))
+            try VoiceCheck.expect(focused == (typing ? [] : [true]),
+                                  "After a click \(typing ? "into a text field" : "elsewhere") the dock must \(typing ? "leave" : "take") the keyboard, got \(focused)")
+        }
+        try VoiceCheck.expect(app.key(try VoiceCheck.key(0, "a")) && session.tool == .arrow, "A must arm the arrow again")
+        focused = []
+        click()
+        try await Task.sleep(for: AnnotateApp.clickSettles + .milliseconds(200))
+        try VoiceCheck.expect(focused.isEmpty, "With a tool armed no click reaches the app, so the dock must not move, got \(focused)")
+        app.handle(.tool(nil))
+        app.handle(.pause)
+        click()
+        try await Task.sleep(for: AnnotateApp.clickSettles + .milliseconds(200))
+        try VoiceCheck.expect(focused.isEmpty, "A paused capture leaves the keyboard to the app, got \(focused)")
+        app.teardown()
+        try VoiceCheck.expect(rig.clickElsewhere == nil, "Closing the capture must stop following clicks")
     }
 
     static func settingsPause() async throws {

@@ -32,7 +32,7 @@ A user turns Voice on in the picker, or at any moment while recording, and talks
 - [AnnotateApp.voiceCredential](../../Sources/AgentAnnotateKit/AppSettings.swift#L76) and [GeneralPage](../../Sources/AgentAnnotateKit/SettingsPages.swift#L29): the chosen provider, model and key, and where the user picks them.
 - [AnnotateApp.switchVoice](../../Sources/AgentAnnotateKit/AppVoice.swift#L58): the toolbar button, the microphone prompt and the notices that leave Voice off.
 - [AnnotateApp.holdVoice](../../Sources/AgentAnnotateKit/AppFinish.swift#L36): closes the audio gate the moment Return, Finish or Review is accepted.
-- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L149): the failed-take notice and its actions.
+- [voiceFailureNotice](../../Sources/AgentAnnotateKit/AppRecording.swift#L150): the failed-take notice and its actions.
 - [WordTimes](../../Sources/AgentAnnotateKit/WordTimes.swift): asks for word times, reads them and matches them to the written text.
 - [SpokenNotes](../../Sources/AgentAnnotateKit/SpokenNotes.swift#L62) and [plan](../../src/notes.rs#L61): the text format and the Rust rule that assigns timed words to screenshots.
 

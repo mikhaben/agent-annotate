@@ -39,6 +39,7 @@ extension AnnotateApp {
         place(recording.view, key: true)
         startVideo()
         followWindow()
+        followPassedClicks()
         startTicker()
     }
 
