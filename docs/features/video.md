@@ -23,7 +23,7 @@ A user picks Video in the picker to record a movie of the target beside the scre
 - [ClipWriter](../../Sources/AgentAnnotateKit/Video.swift#L178) and [soundtrack](../../Sources/AgentAnnotateKit/Video.swift#L123): a clip's start and end on the capture clock, and the voice laid over the clips.
 - [composeMovie](../../Sources/AgentAnnotateKit/AppFinish.swift#L265): builds `Session.mov` with the voice stretches.
 - [startVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L310) and [NativeCapture.resolve](../../Sources/AgentAnnotateKit/Capture.swift#L183): the stream filter that includes the overlay; [followVideo](../../Sources/AgentAnnotateKit/AppRecording.swift#L340) moves it with the window.
-- [saveVideo](../../Sources/AgentAnnotateKit/AppFinish.swift#L560): the save panel when History refused the movie.
+- [saveVideo](../../Sources/AgentAnnotateKit/AppFinish.swift#L567): the save panel when History refused the movie.
 
 ## How to prove it
 

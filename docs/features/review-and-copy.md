@@ -5,7 +5,7 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 ## Sub-features
 
 - `finish` lands the result on Return or `Finish`: it waits for the last gesture, pending voice, running transformations and the last marked images, writes the clipboard, pastes back when set, shows the result notice and then saves the session to History.
-- `aside` is how Finish waits for voice or transformations: the marks, the dim and the toolbar leave the screen at once and a pill says `Transcribing…` or `Transforming…` without taking the keyboard, so the Mac stays usable. Video stops at Finish. The pill turns into the result, which does not take the keyboard either. If the user has moved to another app by then, paste back waits for `Paste into <app>` instead of pulling them away. A failed take shows in the pill with its actions and `Back to capture`, as does `No speech heard`; a failed transformation opens review without taking the keyboard.
+- `aside` is how Finish waits for voice or transformations: the marks, the dim and the toolbar leave the screen at once and a pill says `Transcribing…` or `Transforming…` without taking the keyboard, so the Mac stays usable. Video stops at Finish. The pill turns into the result, which does not take the keyboard either. If the user has moved to another app by then, paste back waits for `Paste into <app>` instead of pulling them away. A take that fails while Finish waits shows in the pill with its actions and `Back to capture`, as does `No speech heard`; a failed transformation opens review without taking the keyboard.
 - `paste-back` copies and then pastes into the app that was in front when the picker opened, when **Settings → General → When finished** says so. Without Accessibility it copies and offers `Allow paste back`; if that app quit it says so. A capture opened by the [capture link](capture-link.md) only copies.
 - `result` is the notice that names what landed, such as `Copied 2 screenshots and notes`, with `Review` and `History`. It says `Couldn’t write to the clipboard.` with `Retry copy`, `Saving to History…` after a second, and `Not saved to History: …` with `Retry save`, plus `Save video…` while a video is not in History and `Discard` while closing would lose work. It takes the keyboard when the result was copied, not after a paste or on a refresh.
 - `review` previews the exact PNGs in capture order with thumbnails, `Remove screenshot` with Undo and a five-second countdown, `Capture screenshot`, the `Instructions` field, the spoken notes as lines whose numbers open their screenshot, `Discard`, `Resume` and `Copy`.
@@ -20,12 +20,12 @@ A user finishes from recording to put the result on the clipboard, or pastes it 
 ## Where it lives
 
 - [AnnotateApp.finish](../../Sources/AgentAnnotateKit/AppFinish.swift#L46) and [land](../../Sources/AgentAnnotateKit/AppFinish.swift#L149): waiting, the clipboard write, paste back and the result.
-- [finishAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L4), [showAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L14) and [pasteLanded](../../Sources/AgentAnnotateKit/FinishAside.swift#L50): the pill while Finish waits, `Back to capture` and the later paste.
+- [finishAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L4), [showAside](../../Sources/AgentAnnotateKit/FinishAside.swift#L14) and [pasteLanded](../../Sources/AgentAnnotateKit/FinishAside.swift#L51): the pill while Finish waits, `Back to capture` and the later paste.
 - [whenExportIsReady](../../Sources/AgentAnnotateKit/AppExport.swift#L4): Finish, review and the viewer wait here until every marked image is made.
 - [saveToHistory](../../Sources/AgentAnnotateKit/AppFinish.swift#L212): the History save after the clipboard, its slow notice and its failure.
 - [FinishedSession](../../Sources/AgentAnnotateKit/FinishedSession.swift#L3) and [SessionArchive](../../Sources/AgentAnnotateKit/FinishedSession.swift#L28): what History receives.
 - [LivePaste](../../Sources/AgentAnnotateKit/PasteBack.swift#L35): the Accessibility check and the ⌘V sent to the app you were in.
-- [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L446) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L527): entering review and copying from it.
+- [showReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L446) and [copyReview](../../Sources/AgentAnnotateKit/AppFinish.swift#L534): entering review and copying from it.
 - [ReviewDock](../../Sources/AgentAnnotateKit/Review.swift#L64): review controls, the instructions editor and the spoken notes area.
 - [InkDrawing.composite](../../Sources/AgentAnnotateKit/Marks.swift#L233) and [agentSize](../../Sources/AgentAnnotateKit/Marks.swift#L211): draw the marks and scale an oversized frame to the agent limits.
 - [CaptureExport.copy](../../Sources/AgentAnnotateKit/Marks.swift#L272): writes the text item and one PNG item per screenshot to the pasteboard it is given.
@@ -50,6 +50,6 @@ Automated: `make check`; `make fixture` for the offscreen render.
 - Finish and review open in a later turn when a screenshot's marks changed since its image was made. `CaptureSession.exportIsReady` says whether they can act at once.
 - Review decodes its preview and thumbnails off the main actor, so they can appear just after the dock. `ReviewDock.isLoading` says when they are all in.
 - When nothing would be copied (no screenshots, no instructions, no spoken words), Finish leaves the clipboard untouched and says `Nothing captured yet` or `No speech heard`.
-- A failed voice take stops Finish in the pill; a failed transformation opens review. See [voice notes](voice-notes.md) and [transformations](transformations.md).
+- A take that fails while Finish waits stops it in the pill, and one that failed earlier stops it above the toolbar; a failed transformation opens review. See [voice notes](voice-notes.md) and [transformations](transformations.md).
 - The session closes only once History has it, or once nothing would be lost by closing. Quit waits for a landing in flight.
 - Each finished session is also kept in [History](history.md), where its row and `Copy session` copy the same result again.

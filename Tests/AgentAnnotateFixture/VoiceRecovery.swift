@@ -162,7 +162,11 @@ extension AnnotateApp {
         let dock = app.attachVoiceFixture(session)
         try await VoiceCheck.waitUntil("the microphone opens") { rig.microphone.isOpen }
         _ = app.key(try VoiceCheck.enter())
-        try await VoiceCheck.waitUntil("a blank copy returns to recording") { app.pendingCopy == nil && rig.microphone.opened == 2 }
+        try await VoiceCheck.waitUntil("a blank copy says so in the pill") { app.pendingCopy == nil && app.resultNotice?.text == "No speech heard" }
+        try VoiceCheck.expect(rig.microphone.opened == 1 && app.resultNotice?.actionTitles == ["Back to capture"],
+                              "Voice must stay off while the capture is off the screen, got \(rig.microphone.opened) takes")
+        try VoiceCheck.button("Back to capture", in: try JourneyCheck.unwrap(app.resultNotice)).performClick(nil)
+        try await VoiceCheck.waitUntil("a blank copy returns to recording") { rig.microphone.opened == 2 }
         try VoiceCheck.expect(session.phase == .recording && app.review == nil && dock.noticeText == "No speech heard"
                               && rig.microphone.isOpen,
                               "A blank copy must return to recording and say so, got notice \(dock.noticeText ?? "nil")")

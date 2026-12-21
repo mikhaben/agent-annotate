@@ -21,7 +21,7 @@ extension AnnotateApp {
 
     private var asideNotice: Notice? {
         let back = NoticeAction(title: "Back to capture") { [weak self] in self?.returnToCapture() }
-        if landingJob != nil { return Notice(text: "Finishing…", kind: .working) }
+        if landingJob != nil || keepingForQuit { return Notice(text: "Finishing…", kind: .working) }
         if pendingCopy != nil {
             return Notice(text: notesOutcome == .running ? "Transforming…" : "Transcribing…", kind: .working)
         }

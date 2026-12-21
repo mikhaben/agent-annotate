@@ -27,7 +27,7 @@ extension AnnotateApp {
     var voiceMode: VoiceRecorder.Mode {
         guard let session, pendingCopy == nil, !keepingForQuit, wantsVoice else { return .stopped }
         switch session.phase {
-        case .recording: return voiceHeld || finishFailed ? .paused : .recording
+        case .recording: return voiceHeld || finishFailed || finishingAside ? .paused : .recording
         case .paused: return .paused
         case .review, .closed: return .stopped
         }
@@ -463,7 +463,12 @@ extension AnnotateApp {
                 guard let self else { return }
                 openingCaptures = nil
                 voiceHeld = false
-                if let failure { alert(failure) } else { showReview() }
+                if let failure {
+                    returnToCapture()
+                    alert(failure)
+                } else {
+                    showReview()
+                }
                 if !voiceHeld { updateSession() }
             }
             return
@@ -475,6 +480,7 @@ extension AnnotateApp {
             overlay?.hide()
             dim?.hide()
             guard session.phase == .review else {
+                returnToCapture()
                 releaseVoice()
                 return
             }
@@ -483,6 +489,7 @@ extension AnnotateApp {
             finishingAside = false
             presentReview(session, focus: focus)
         } catch {
+            returnToCapture()
             releaseVoice()
             alert(error)
         }
@@ -683,6 +690,7 @@ extension AnnotateApp {
 
     private func quitKeepFailed(_ reason: String) {
         let text = "Couldn’t keep the session in History."
+        returnToCapture()
         if let review {
             review.showMessage("\(text) \(reason)")
             place(review.view)

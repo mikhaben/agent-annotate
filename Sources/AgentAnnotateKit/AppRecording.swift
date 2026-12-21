@@ -228,7 +228,7 @@ extension AnnotateApp {
         if session.phase == .paused {
             pauseVideo()
             stopStretch()
-        } else {
+        } else if !finishingAside {
             stretchStart = .now
             startVideo()
         }
