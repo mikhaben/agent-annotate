@@ -2,20 +2,22 @@ SHELL := /bin/zsh
 ENGINE := ../Viky/viky-engine
 APP := build/Annotate.app
 ICON := build/AppIcon.icns
+ICON_CATALOG := assets/Assets.car
 APP_BINARY := build/agent-annotate
 FIXTURE := build/AgentAnnotateFixture
 RUST_LIB := target/release/libagent_annotate_core.a
 SWIFT_BUILD := swift build --explicit-target-dependency-import-check error
 
-.PHONY: all bundle icon check source-check doc-links rust-check swift-check fixture bridge app-binary fixture-binary
+.PHONY: all bundle icon icon-catalog check source-check doc-links rust-check swift-check fixture bridge app-binary fixture-binary
 all: bundle
 
-bundle: app-binary $(ICON) Sources/Info.plist
+bundle: app-binary $(ICON) $(ICON_CATALOG) Sources/Info.plist
 	@identity=$$(security find-identity -v -p codesigning | awk '/"Apple Development:/ && !found { print $$2; found = 1 }'); \
 		if test -z "$$identity"; then echo 'No Apple Development signing identity: signing ad hoc, so macOS asks for screen and microphone access again after each rebuild.' >&2; identity=-; fi; \
 		rm -rf "$(APP)" && \
 		mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" && \
 		cp "$(ICON)" "$(APP)/Contents/Resources/AppIcon.icns" && \
+		cp "$(ICON_CATALOG)" "$(APP)/Contents/Resources/Assets.car" && \
 		cp "$(APP_BINARY)" "$(APP)/Contents/MacOS/agent-annotate" && \
 		cp Sources/Info.plist "$(APP)/Contents/Info.plist" && \
 		codesign --force --sign "$$identity" "$(APP)"
@@ -30,6 +32,12 @@ $(ICON): assets/app-icon.png Makefile
 		sips -s format png -z $$((size * 2)) $$((size * 2)) "$<" --out build/AppIcon.iconset/icon_$${size}x$${size}@2x.png > /dev/null || exit 1; \
 	done
 	iconutil -c icns build/AppIcon.iconset -o $(ICON)
+
+icon-catalog:
+	rm -rf build/icon-catalog
+	mkdir -p build/icon-catalog
+	xcrun actool "$(CURDIR)/assets/AppIcon.icon" --compile "$(CURDIR)/build/icon-catalog" --app-icon AppIcon --platform macosx --target-device mac --minimum-deployment-target 15.0 --output-partial-info-plist "$(CURDIR)/build/icon-catalog/partial.plist" --errors --warnings > /dev/null
+	cp build/icon-catalog/Assets.car $(ICON_CATALOG)
 
 bridge:
 	@test -f "$(ENGINE)/scripts/build-rust-bridge.sh" || { echo "Missing Viky Engine. Expected a checkout at $(abspath $(ENGINE))." >&2; exit 1; }

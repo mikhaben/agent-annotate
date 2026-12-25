@@ -392,7 +392,9 @@ struct AgentAnnotateFixture {
                     && info?["CFBundleDisplayName"] as? String == "Annotate"
                     && info?["CFBundleName"] as? String == "Annotate",
                     "The bundle must keep its identifier and show the name Annotate")
-        try require(info?["CFBundleIconFile"] as? String == "AppIcon", "The bundle must name the AppIcon icon file")
+        try require(info?["CFBundleIconFile"] as? String == "AppIcon"
+                    && info?["CFBundleIconName"] as? String == "AppIcon",
+                    "The bundle must name the AppIcon icon file and catalog icon")
         let widths = Set((NSImage(contentsOfFile: icon)?.representations ?? []).map(\.pixelsWide))
         try require(widths.isSuperset(of: [16, 32, 64, 128, 256, 512, 1024]),
                     "The app icon must carry every size from 16 to 1024 pixels, found \(widths.sorted())")
